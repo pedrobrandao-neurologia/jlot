@@ -78,7 +78,3 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 ## ✒️ Autor
 
 Universidade de Brasília (UnB)
-
----
-
-👉 Deseja que eu prepare também uma **versão em inglês** do `README.md`, no mesmo estilo acadêmico, para facilitar a publicação internacional?
