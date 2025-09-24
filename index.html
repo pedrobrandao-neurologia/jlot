@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teste JLOT: Julgamento da Orientação de Linhas</title>
+    <!-- Tailwind CSS para um design moderno e responsivo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Bibliotecas para Geração de PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+    <style>
+        /* Estilos personalizados para complementar o Tailwind */
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        .stimulus-line {
+            width: 4px;
+            height: 100px; /* Comprimento consistente da linha de estímulo */
+            background-color: #DC2626; /* Vermelho vivo para destaque */
+            transform-origin: center;
+            transition: transform 0.3s ease;
+        }
+
+        .response-line {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 4px;
+            height: 150px; /* Linhas de resposta mais longas para fácil clique */
+            background-color: #1F2937; /* Cinza escuro para contraste */
+            transform-origin: bottom center;
+            cursor: pointer;
+            transition: background-color 0.2s ease-in-out;
+            border-radius: 2px;
+        }
+
+        .response-line.selected {
+            background-color: #3B82F6; /* Azul para indicar seleção */
+        }
+        
+        .response-line.correct {
+            background-color: #16A34A; /* Verde para feedback correto */
+        }
+
+        .response-line.incorrect {
+            background-color: #DC2626; /* Vermelho para feedback incorreto */
+        }
+
+        /* Animação de fade-in para transições suaves */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div id="app" class="w-full max-w-4xl mx-auto bg-white rounded-xl shadow-lg p-6 md:p-8">
+        
+        <!-- Tela de Instruções -->
+        <div id="instructionsScreen" class="fade-in">
+            <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-900 mb-4">Teste de Julgamento da Orientação de Linhas (JLOT)</h1>
+            <div class="prose max-w-none text-gray-700">
+                <h2 class="text-xl font-semibold">Instruções:</h2>
+                <p>Este teste avalia sua capacidade de julgar a orientação de linhas no espaço.</p>
+                <ol class="list-decimal list-inside space-y-2">
+                    <li>Observe as <strong>duas linhas vermelhas</strong> apresentadas na parte superior da tela.</li>
+                    <li>Abaixo delas, você verá um conjunto de 11 linhas pretas numeradas, dispostas em um semicírculo.</li>
+                    <li>Sua tarefa é encontrar as <strong>duas linhas pretas</strong> que possuem a <strong>mesma orientação exata</strong> que as duas linhas vermelhas.</li>
+                    <li>Clique nos números correspondentes às duas linhas que você acredita serem as corretas. As linhas selecionadas ficarão azuis.</li>
+                    <li>Após selecionar duas linhas, a resposta será avaliada automaticamente.</li>
+                    <li>Primeiro, haverá uma fase de prática com 5 itens para que você se familiarize com a tarefa. O feedback será fornecido durante a prática.</li>
+                    <li>Após a prática, o teste real começará. Não haverá feedback de certo ou errado durante o teste.</li>
+                </ol>
+                <p class="mt-4 font-semibold">Clique em "Continuar" quando estiver pronto.</p>
+            </div>
+            <div class="text-center mt-8">
+                <button id="continueToParticipantInfoBtn" class="bg-blue-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-blue-700 transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50">Continuar</button>
+            </div>
+        </div>
+
+        <!-- Tela de Informações do Participante -->
+        <div id="participantInfoScreen" class="hidden fade-in">
+            <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-900 mb-4">Informações do Participante</h1>
+            <p class="text-center text-gray-700 mb-6">Por favor, selecione seu gênero. Esta informação é utilizada para comparar seu resultado com os dados normativos apropriados.</p>
+            <div class="flex justify-center gap-4 mb-8">
+                <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
+                    <input type="radio" name="gender" value="Masculino" class="mr-2">
+                    Masculino
+                </label>
+                <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
+                    <input type="radio" name="gender" value="Feminino" class="mr-2">
+                    Feminino
+                </label>
+            </div>
+            <p id="genderError" class="text-red-500 text-center h-4 mb-4"></p>
+            <div class="text-center">
+                <button id="startPracticeBtn" class="bg-blue-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-blue-700 transition-transform transform hover:scale-105">Iniciar Prática</button>
+            </div>
+        </div>
+
+        <!-- Tela de Seleção de Teste -->
+        <div id="testSelectionScreen" class="hidden fade-in text-center">
+             <h1 class="text-2xl md:text-3xl font-bold text-gray-900 mb-4">Prática Concluída</h1>
+             <p class="text-lg text-gray-700 mb-8">Agora você pode começar o teste real. Por favor, escolha a versão do teste que deseja realizar.</p>
+             <div class="flex flex-col sm:flex-row justify-center gap-4">
+                <button id="startShortTestBtn" class="bg-green-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-green-700 transition-transform transform hover:scale-105">Versão Curta (15 itens)</button>
+                <button id="startLongTestBtn" class="bg-green-800 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-green-900 transition-transform transform hover:scale-105">Versão Longa (30 itens)</button>
+             </div>
+        </div>
+        
+        <!-- Área do Teste -->
+        <div id="testArea" class="hidden fade-in">
+            <div class="text-center mb-4">
+                <p id="progressIndicator" class="text-lg font-medium text-gray-600"></p>
+            </div>
+            <!-- Área de Estímulo -->
+            <div class="stimulus-area w-full h-40 flex justify-center items-center mb-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                <div id="stimulusLinesContainer" class="flex justify-center items-center gap-16">
+                    <!-- Linhas de estímulo serão inseridas aqui -->
+                </div>
+            </div>
+            <!-- Área de Resposta -->
+            <div class="response-area w-full h-64 md:h-80 relative flex justify-center items-center mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                <div id="responseSemicircle" class="w-full h-full max-w-2xl relative">
+                    <!-- Linhas de resposta serão inseridas aqui -->
+                </div>
+            </div>
+             <div id="feedbackMessage" class="text-center mt-4 h-8 text-xl font-semibold"></div>
+        </div>
+
+        <!-- Tela de Resultados -->
+        <div id="resultsScreen" class="hidden fade-in text-center">
+            <h1 class="text-2xl md:text-3xl font-bold text-gray-900 mb-4">Teste Concluído!</h1>
+            <div id="scoreSummary" class="text-left text-gray-700 bg-gray-100 p-6 rounded-lg mb-6 space-y-2">
+                <!-- Resumo da pontuação será inserido aqui -->
+            </div>
+            <div class="mb-6">
+                <p id="normativeSource" class="text-xs text-gray-500 italic"></p>
+            </div>
+            <div class="flex flex-wrap justify-center gap-4">
+                 <button id="exportPdfBtn" class="bg-red-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-red-700 transition-transform transform hover:scale-105">Exportar Relatório (PDF)</button>
+                 <button id="exportJsonBtn" class="bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-indigo-700 transition-transform transform hover:scale-105">Exportar Dados (JSON)</button>
+                 <button id="exportCsvBtn" class="bg-gray-700 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-gray-800 transition-transform transform hover:scale-105">Exportar Dados (CSV)</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Elementos da UI
+            const instructionsScreen = document.getElementById('instructionsScreen');
+            const participantInfoScreen = document.getElementById('participantInfoScreen');
+            const testSelectionScreen = document.getElementById('testSelectionScreen');
+            const testArea = document.getElementById('testArea');
+            const resultsScreen = document.getElementById('resultsScreen');
+            const continueToParticipantInfoBtn = document.getElementById('continueToParticipantInfoBtn');
+            const startPracticeBtn = document.getElementById('startPracticeBtn');
+            const startShortTestBtn = document.getElementById('startShortTestBtn');
+            const startLongTestBtn = document.getElementById('startLongTestBtn');
+            const exportPdfBtn = document.getElementById('exportPdfBtn');
+            const exportJsonBtn = document.getElementById('exportJsonBtn');
+            const exportCsvBtn = document.getElementById('exportCsvBtn');
+            const genderError = document.getElementById('genderError');
+            const stimulusLinesContainer = document.getElementById('stimulusLinesContainer');
+            const responseSemicircle = document.getElementById('responseSemicircle');
+            const progressIndicator = document.getElementById('progressIndicator');
+            const feedbackMessage = document.getElementById('feedbackMessage');
+            const scoreSummary = document.getElementById('scoreSummary');
+            const normativeSource = document.getElementById('normativeSource');
+
+            // Parâmetros do Teste
+            const PRACTICE_TRIALS = 5;
+            const SHORT_TEST_ITEMS = 15;
+            const LONG_TEST_ITEMS = 30;
+            const ANGLES = Array.from({ length: 11 }, (_, i) => i * (180 / 10)); // 0, 18, 36, ... 180
+
+            // Dados Normativos para a forma curta (15 itens)
+            const NORMATIVE_DATA_SHORT_FORM = {
+                // Pontuação Ajustada: [Percentil (baseado em % Cumulativa da tabela), Interpretação]
+                // Fonte: Qualls et al. (2000). Arch Clin Neuropsychol.
+                // NOTA: A tabela original possui inconsistências. Esta implementação utiliza os valores de "% Cumulativa" diretamente como foram fornecidos.
+                0:  ['<1', 'Déficit Severo'], 1:  ['<1', 'Déficit Severo'], 2:  ['<1', 'Déficit Severo'],
+                3:  ['<1', 'Déficit Severo'], 4:  ['<1', 'Déficit Severo'], 5:  ['<1', 'Déficit Severo'],
+                6:  ['11', 'Déficit Moderado'], 7:  ['22', 'Déficit Moderado'], 8:  ['~30', 'Déficit Leve'],
+                9:  ['~35', 'Déficit Leve'], 10: ['~42', 'Limítrofe'], 11: ['~57', 'Normal'],
+                12: ['~72', 'Normal'], 13: ['~91', 'Normal'], 14: ['~98', 'Normal'], 15: ['>99', 'Normal'], 16: ['>99', 'Normal']
+            };
+            
+            // Estado do Teste
+            let state = {
+                phase: 'instructions', // instructions, info, practice, selection, test, results
+                participantGender: null, totalItems: 0, currentItem: 0, score: 0,
+                currentTargets: [], selectedResponses: [], startTime: 0,
+                resultsData: [], lastTrialTargets: [] 
+            };
+            
+            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+            function playTone(type) {
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                if (type === 'correct') {
+                    oscillator.type = 'sine';
+                    oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+                    gainNode.gain.setValueAtTime(0.5, audioContext.currentTime);
+                } else { // incorrect
+                    oscillator.type = 'square';
+                    oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+                    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                }
+                oscillator.start();
+                gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.2);
+                oscillator.stop(audioContext.currentTime + 0.2);
+            }
+            
+            function shuffleArray(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+                return array;
+            }
+
+            function generateTargets() {
+                let availableAngles = [...ANGLES];
+                let targets;
+                do {
+                    const shuffled = shuffleArray(availableAngles);
+                    targets = [shuffled[0], shuffled[1]].sort((a,b) => a - b);
+                } while (targets[0] === state.lastTrialTargets[0] && targets[1] === state.lastTrialTargets[1]);
+                state.lastTrialTargets = targets;
+                state.currentTargets = targets;
+            }
+
+            function createStimulusLines() {
+                stimulusLinesContainer.innerHTML = '';
+                state.currentTargets.forEach(angle => {
+                    const line = document.createElement('div');
+                    line.className = 'stimulus-line';
+                    line.style.transform = `rotate(${90 - angle}deg)`;
+                    stimulusLinesContainer.appendChild(line);
+                });
+            }
+
+            function createResponseLines() {
+                responseSemicircle.innerHTML = '';
+                ANGLES.forEach((angle, index) => {
+                    const line = document.createElement('div');
+                    const label = document.createElement('div');
+                    line.className = 'response-line';
+                    line.style.position = 'absolute';
+                    line.style.left = '50%';
+                    line.style.bottom = '0';
+                    line.style.height = '150px';
+                    line.style.transformOrigin = 'bottom center';
+                    line.style.transform = `translateX(-50%) rotate(${90 - angle}deg)`;
+                    line.dataset.angle = angle;
+                    line.dataset.index = index + 1;
+                    label.textContent = index + 1;
+                    label.className = 'absolute text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center cursor-pointer';
+                    label.style.top = '-12px';
+                    label.style.left = '50%';
+                    label.style.transform = `translateX(-50%) rotate(${angle - 90}deg)`;
+                    const clickHandler = () => handleResponseClick(line, angle, index + 1);
+                    line.addEventListener('click', clickHandler);
+                    label.addEventListener('click', clickHandler);
+                    line.appendChild(label);
+                    responseSemicircle.appendChild(line);
+                });
+            }
+            
+            function handleResponseClick(lineElement, angle, index) {
+                if (state.selectedResponses.length >= 2) return;
+                const existingSelection = state.selectedResponses.find(sel => sel.index === index);
+                if (existingSelection) {
+                    state.selectedResponses = state.selectedResponses.filter(sel => sel.index !== index);
+                    lineElement.classList.remove('selected');
+                } else {
+                    state.selectedResponses.push({ index, angle, element: lineElement });
+                    lineElement.classList.add('selected');
+                }
+                if (state.selectedResponses.length === 2) {
+                    checkAnswer();
+                }
+            }
+            
+            function classifyError(targetAngles, selectedAngles) {
+                const errors = [];
+                const getQuadrant = (angle) => {
+                    if (angle < 90) return 'left';
+                    if (angle > 90) return 'right';
+                    return 'center'; // Vertical
+                };
+                const isHorizontal = (angle) => angle === 0 || angle === 180;
+                const isVertical = (angle) => angle === 90;
+
+                const selected = [...selectedAngles].sort((a,b) => a-b);
+                const targets = [...targetAngles].sort((a,b) => a-b);
+                
+                const correctSelections = selected.filter(angle => targets.includes(angle));
+                if (correctSelections.length === 1) {
+                     errors.push('parcial');
+                } else if (correctSelections.length === 0) {
+                    // Analisa os dois erros
+                    for(let i = 0; i < 2; i++) {
+                        const target = targets[i];
+                        const selection = selected[i];
+                        
+                        if (isHorizontal(target) && !isHorizontal(selection)) errors.push('misperception_h');
+                        else if (isVertical(target) && !isVertical(selection)) errors.push('misperception_v');
+                        else if (getQuadrant(target) !== getQuadrant(selection)) errors.push('quadrant_displacement');
+                        else errors.push('within_quadrant_displacement');
+                    }
+                }
+                return errors.length > 0 ? errors.join('|') : 'none';
+            }
+
+            function checkAnswer() {
+                const reactionTime = (new Date() - state.startTime) / 1000;
+                const selectedAngles = state.selectedResponses.map(sel => sel.angle);
+                const targetAngles = [...state.currentTargets];
+                
+                const isHorizontal = angle => angle === 0 || angle === 180;
+                let targetsToCheck = [...targetAngles];
+                let selectionsToCheck = [...selectedAngles];
+
+                // Remove correspondências exatas primeiro
+                targetsToCheck = targetsToCheck.filter(target => {
+                    const matchIndex = selectionsToCheck.indexOf(target);
+                    if (matchIndex > -1) {
+                        selectionsToCheck.splice(matchIndex, 1);
+                        return false; // Alvo correspondido, removê-lo
+                    }
+                    return true; // Alvo não correspondido, mantê-lo
+                });
+                
+                // Verifica correspondências horizontais (0 e 180 são intercambiáveis)
+                targetsToCheck = targetsToCheck.filter(target => {
+                    if (isHorizontal(target)) {
+                        const horizontalMatchIndex = selectionsToCheck.findIndex(sel => isHorizontal(sel));
+                        if (horizontalMatchIndex > -1) {
+                            selectionsToCheck.splice(horizontalMatchIndex, 1);
+                            return false; // Alvo horizontal correspondido, removê-lo
+                        }
+                    }
+                    return true; // Manter alvo se não for horizontal ou se não houver correspondência
+                });
+
+                const isCorrect = targetsToCheck.length === 0 && selectionsToCheck.length === 0;
+
+                if (isCorrect) {
+                    state.score++;
+                    if (state.phase === 'practice') {
+                        feedbackMessage.textContent = 'Correto!';
+                        feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-green-600';
+                        playTone('correct');
+                    }
+                } else {
+                     if (state.phase === 'practice') {
+                        feedbackMessage.textContent = 'Incorreto.';
+                        feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-red-600';
+                        playTone('incorrect');
+                    }
+                }
+                
+                if(state.phase === 'practice') {
+                    state.selectedResponses.forEach(sel => {
+                        sel.element.classList.remove('selected');
+                        sel.element.classList.add(isCorrect ? 'correct' : 'incorrect');
+                    });
+                }
+
+                const errorType = isCorrect ? 'none' : classifyError(targetAngles, selectedAngles.sort((a,b)=>a-b));
+
+                if (state.phase === 'test') {
+                    state.resultsData.push({
+                        trial: state.currentItem,
+                        targetAngles: targetAngles.sort((a,b)=>a-b).join('|'),
+                        selectedAngles: selectedAngles.sort((a,b)=>a-b).join('|'),
+                        selectedIndexes: state.selectedResponses.map(s => s.index).sort((a,b)=>a-b).join('|'),
+                        isCorrect, errorType, reactionTime: reactionTime.toFixed(3)
+                    });
+                }
+                
+                setTimeout(nextTrial, state.phase === 'practice' ? 1500 : 500);
+            }
+            
+            function nextTrial() {
+                if (state.currentItem >= state.totalItems) {
+                    endPhase();
+                    return;
+                }
+                state.currentItem++;
+                state.selectedResponses = [];
+                feedbackMessage.textContent = '';
+                updateProgress();
+                generateTargets();
+                createStimulusLines();
+                createResponseLines();
+                state.startTime = new Date();
+            }
+            
+            function updateProgress() {
+                let phaseText = state.phase === 'practice' ? 'Prática' : 'Teste';
+                progressIndicator.textContent = `${phaseText}: ${state.currentItem} / ${state.totalItems}`;
+            }
+            
+            function startPhase(phase, totalItems) {
+                state.phase = phase;
+                state.totalItems = totalItems;
+                state.currentItem = 0;
+                state.score = 0;
+                state.resultsData = [];
+
+                instructionsScreen.style.display = 'none';
+                participantInfoScreen.style.display = 'none';
+                testSelectionScreen.style.display = 'none';
+                resultsScreen.style.display = 'none';
+                testArea.style.display = 'block';
+                
+                nextTrial();
+            }
+            
+            function endPhase() {
+                testArea.style.display = 'none';
+                if (state.phase === 'practice') {
+                    testSelectionScreen.style.display = 'block';
+                } else if (state.phase === 'test') {
+                    displayResults();
+                    resultsScreen.style.display = 'block';
+                }
+            }
+            
+            function getNormativeInfo(score) {
+                if (state.totalItems === SHORT_TEST_ITEMS && NORMATIVE_DATA_SHORT_FORM[score]) {
+                    return NORMATIVE_DATA_SHORT_FORM[score];
+                }
+                return ['N/A', 'Dados normativos não disponíveis para esta versão.'];
+            }
+
+            function displayResults() {
+                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
+                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
+                const accuracy = state.totalItems > 0 ? ((state.score / state.totalItems) * 100).toFixed(2) : 0;
+                
+                let summaryHTML = `<p><strong>Pontuação Bruta:</strong> ${state.score} de ${state.totalItems} acertos (${accuracy}%).</p>`;
+                if (state.totalItems === SHORT_TEST_ITEMS) {
+                    if (state.participantGender === 'Feminino') {
+                        summaryHTML += `<p><strong>Ajuste de Gênero:</strong> +1 ponto.</p>
+                                        <p><strong>Pontuação Ajustada Final:</strong> ${adjustedScore}</p>`;
+                    }
+                    summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil Estimado:</strong> ${percentile}</p>
+                                    <p><strong>Interpretação Normativa:</strong> <span class="font-bold">${interpretation}</span></p>`;
+                    normativeSource.textContent = 'Fonte das Normas (Forma Curta): Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton judgment of line orientation test. Archives of Clinical Neuropsychology, 15(2), 159-163.';
+                } else {
+                    normativeSource.textContent = '';
+                }
+                scoreSummary.innerHTML = summaryHTML;
+            }
+
+            function getFullResultsObject() {
+                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
+                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
+                return {
+                    summary: {
+                        date: new Date().toISOString(),
+                        participantGender: state.participantGender,
+                        testVersion: `${state.totalItems} itens`,
+                        rawScore: state.score,
+                        totalItems: state.totalItems,
+                        accuracy: (state.score / state.totalItems * 100).toFixed(2) + '%',
+                        ...(state.totalItems === SHORT_TEST_ITEMS && { adjustedScore, percentile, interpretation })
+                    },
+                    trials: state.resultsData
+                };
+            }
+
+            function exportToCsv() {
+                const results = getFullResultsObject();
+                let csvContent = "data:text/csv;charset=utf-8,";
+                Object.entries(results.summary).forEach(([key, value]) => {
+                    csvContent += `${key},${value}\n`;
+                });
+                csvContent += "\n";
+                const headers = "Trial,TargetAngles,SelectedAngles,SelectedIndexes,IsCorrect,ErrorType,ReactionTime(s)\n";
+                csvContent += headers;
+                results.trials.forEach(res => {
+                    csvContent += `${res.trial},"${res.targetAngles}","${res.selectedAngles}","${res.selectedIndexes}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
+                });
+                const link = document.createElement("a");
+                link.setAttribute("href", encodeURI(csvContent));
+                link.setAttribute("download", `jlot_results_${new Date().toISOString().slice(0,10)}.csv`);
+                link.click();
+            }
+
+            function exportToJson() {
+                const results = getFullResultsObject();
+                const jsonContent = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(results, null, 2));
+                const link = document.createElement("a");
+                link.setAttribute("href", jsonContent);
+                link.setAttribute("download", `jlot_results_${new Date().toISOString().slice(0,10)}.json`);
+                link.click();
+            }
+
+            function exportToPdf() {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const results = getFullResultsObject();
+
+                doc.setFontSize(18);
+                doc.text("Relatório - Teste JLOT", 14, 22);
+
+                doc.setFontSize(11);
+                doc.text(`Data: ${new Date().toLocaleDateString('pt-BR')}`, 14, 32);
+                doc.text(`Gênero do Participante: ${results.summary.participantGender}`, 14, 38);
+                doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 44);
+
+                doc.setFontSize(12);
+                doc.text("Resumo do Desempenho", 14, 56);
+                const summaryText = [
+                    `Pontuação Bruta: ${results.summary.rawScore}/${results.summary.totalItems} (${results.summary.accuracy})`,
+                    ...(results.summary.adjustedScore ? [
+                        `Pontuação Ajustada: ${results.summary.adjustedScore}`,
+                        `Percentil Estimado: ${results.summary.percentile}`,
+                        `Interpretação: ${results.summary.interpretation}`
+                    ] : [])
+                ];
+                doc.setFontSize(10);
+                doc.text(summaryText, 14, 62);
+
+                const tableData = results.trials.map(res => {
+                    const targetIndexes = res.targetAngles.split('|').map(angle => ANGLES.indexOf(parseFloat(angle)) + 1).join(' e ');
+                    const selectedIndexes = res.selectedIndexes.replace('|', ' e ');
+                    const resultDetail = res.isCorrect ? selectedIndexes : `Sel: ${selectedIndexes} (Alvo: ${targetIndexes})`;
+                    return [
+                        res.trial,
+                        targetIndexes,
+                        resultDetail,
+                        res.isCorrect ? 'Correto' : 'Incorreto',
+                        res.reactionTime
+                    ];
+                });
+
+                doc.autoTable({
+                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tempo (s)']],
+                    body: tableData,
+                    startY: 80,
+                    headStyles: { fillColor: [41, 128, 185], textColor: 255 },
+                    alternateRowStyles: { fillColor: [245, 245, 245] },
+                });
+
+                doc.save(`jlot_report_${new Date().toISOString().slice(0,10)}.pdf`);
+            }
+
+            // Event Listeners
+            continueToParticipantInfoBtn.addEventListener('click', () => { instructionsScreen.style.display = 'none'; participantInfoScreen.style.display = 'block'; });
+            startPracticeBtn.addEventListener('click', () => {
+                const selectedGender = document.querySelector('input[name="gender"]:checked');
+                if (selectedGender) {
+                    state.participantGender = selectedGender.value;
+                    genderError.textContent = '';
+                    startPhase('practice', PRACTICE_TRIALS);
+                } else {
+                    genderError.textContent = 'Por favor, selecione uma opção.';
+                }
+            });
+            startShortTestBtn.addEventListener('click', () => startPhase('test', SHORT_TEST_ITEMS));
+            startLongTestBtn.addEventListener('click', () => startPhase('test', LONG_TEST_ITEMS));
+            exportPdfBtn.addEventListener('click', exportToPdf);
+            exportJsonBtn.addEventListener('click', exportToJson);
+            exportCsvBtn.addEventListener('click', exportToCsv);
+
+            // Re-bind functions to the global scope if needed for inline event handlers, though it's better to avoid them
+            // Example of what not to do: window.startPhase = startPhase;
+            // The current setup with addEventListener is correct and doesn't need this.
+            
+            // Initial setup calls if any. Currently none needed.
+        });
+    </script>
+</body>
+</html>
