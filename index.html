@@ -45,29 +45,74 @@
             transition: transform 0.3s ease;
         }
 
+        /* Hitbox invisível (~40px) p/ alvo de toque/foco amplo; a linha fina fica visível dentro.
+           A SELEÇÃO por ponteiro é resolvida por "linha mais próxima do ângulo" no contêiner
+           (.semicircle-frame), pois as linhas irradiam de um ponto e seus retângulos se
+           sobrepõem perto da base — o nearest-angle elimina ambiguidade e vãos. A hitbox
+           continua como afordância visual de foco e alvo de teclado (Tab + Enter/Espaço). */
+        .response-hitbox {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 40px;
+            height: 150px;
+            transform-origin: bottom center;
+            background: transparent;
+            pointer-events: none; /* ponteiro tratado pelo contêiner (nearest-angle) */
+        }
+
+        .semicircle-frame { cursor: pointer; }
+
+        .response-hitbox:focus-visible {
+            outline: 3px solid #2563EB; /* foco visível p/ teclado (WCAG) */
+            outline-offset: 2px;
+            border-radius: 8px;
+        }
+
         .response-line {
             position: absolute;
             bottom: 0;
             left: 50%;
+            transform: translateX(-50%);
             width: 4px;
-            height: 150px; /* Linhas de resposta mais longas para fácil clique */
+            height: 150px; /* Linha fina visível (centrada na hitbox) */
             background-color: #1F2937; /* Cinza escuro para contraste */
             transform-origin: bottom center;
-            cursor: pointer;
-            transition: background-color 0.2s ease-in-out;
+            transition: background-color 0.2s ease-in-out, width 0.15s ease-in-out;
             border-radius: 2px;
+            pointer-events: none; /* cliques/foco são tratados pela hitbox */
         }
 
+        .response-label {
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            pointer-events: none;
+        }
+
+        /* Estados com pista REDUNDANTE (não dependem só de cor): espessura muda também. */
         .response-line.selected {
             background-color: #3B82F6; /* Azul para indicar seleção */
+            width: 7px;
         }
-        
+
         .response-line.correct {
             background-color: #16A34A; /* Verde para feedback correto */
+            width: 7px;
         }
 
         .response-line.incorrect {
             background-color: #DC2626; /* Vermelho para feedback incorreto */
+            width: 7px;
+        }
+
+        /* Moldura do semicírculo com proporção constante p/ estabilidade geométrica. */
+        .semicircle-frame {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            aspect-ratio: 2 / 1; /* semicírculo: largura : altura = 2 : 1 */
+            margin: 0 auto;
         }
 
         /* Animação de fade-in para transições suaves */
@@ -139,22 +184,24 @@
         
         <!-- Área do Teste -->
         <div id="testArea" class="hidden fade-in">
-            <div class="text-center mb-4">
-                <p id="progressIndicator" class="text-lg font-medium text-gray-600"></p>
+            <div class="flex items-center justify-between mb-4 gap-2">
+                <p id="progressIndicator" class="text-lg font-medium text-gray-600" role="status" aria-live="polite"></p>
+                <button id="fullscreenBtn" type="button" class="text-sm text-gray-600 border border-gray-300 rounded-lg py-1 px-3 hover:bg-gray-100" aria-label="Alternar tela cheia">⛶ Tela cheia</button>
             </div>
+            <p class="text-center text-sm text-gray-500 mb-2">Selecione com o mouse/toque ou pelas teclas <strong>1–11</strong>.</p>
             <!-- Área de Estímulo -->
             <div class="stimulus-area w-full h-40 flex justify-center items-center mb-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
-                <div id="stimulusLinesContainer" class="flex justify-center items-center gap-16">
+                <div id="stimulusLinesContainer" class="flex justify-center items-center gap-16" role="img" aria-label="Duas linhas-alvo a serem identificadas">
                     <!-- Linhas de estímulo serão inseridas aqui -->
                 </div>
             </div>
             <!-- Área de Resposta -->
-            <div class="response-area w-full h-64 md:h-80 relative flex justify-center items-center mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
-                <div id="responseSemicircle" class="w-full h-full max-w-2xl relative">
+            <div class="response-area w-full relative flex justify-center items-center mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                <div id="responseSemicircle" class="semicircle-frame" role="group" aria-label="Conjunto de 11 linhas numeradas">
                     <!-- Linhas de resposta serão inseridas aqui -->
                 </div>
             </div>
-             <div id="feedbackMessage" class="text-center mt-4 h-8 text-xl font-semibold"></div>
+             <div id="feedbackMessage" class="text-center mt-4 h-8 text-xl font-semibold" role="status" aria-live="assertive"></div>
         </div>
 
         <!-- Tela de Resultados -->
@@ -495,6 +542,7 @@
                 items: [],            // itens (com d) da fase atual, na ordem do banco
                 form: null,           // 'PRACTICE_5' | 'SHORT_A' | 'SHORT_B' | 'LONG_30'
                 currentItemData: null,// item atual { id, pair, d }
+                responseLocked: false,// trava cliques/teclas após 2 seleções (estado consistente)
                 // Demografia recebida DE FORA (plataforma-hospedeira). Qualquer campo pode ser null.
                 // A tela de gênero é apenas FALLBACK opcional para uso standalone.
                 demographics: { sex: null, ageYears: null, educationYears: null }
@@ -517,9 +565,24 @@
                 RESEARCH_FLAGS.parallelForms = TEST_CONFIG.parallelMode;
             })();
             
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            let audioContext = null;
+            try { audioContext = AudioCtx ? new AudioCtx() : null; } catch (e) { audioContext = null; }
+
+            // Navegadores suspendem contextos criados no load; retoma no PRIMEIRO gesto do usuário,
+            // garantindo o som da prática. Os listeners se autorremovem após desbloquear.
+            let audioUnlocked = false;
+            function unlockAudio() {
+                if (audioUnlocked || !audioContext) return;
+                audioUnlocked = true;
+                try { if (audioContext.state === 'suspended') audioContext.resume(); } catch (e) {}
+                ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.removeEventListener(ev, unlockAudio));
+            }
+            ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlockAudio, { passive: true }));
 
             function playTone(type) {
+                if (!audioContext) return;
+                try { if (audioContext.state === 'suspended') audioContext.resume(); } catch (e) {}
                 const oscillator = audioContext.createOscillator();
                 const gainNode = audioContext.createGain();
                 oscillator.connect(gainNode);
@@ -536,6 +599,62 @@
                 oscillator.start();
                 gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.2);
                 oscillator.stop(audioContext.currentTime + 0.2);
+            }
+
+            // ----------------------------------------------------------------
+            // Entrada por TECLADO (teclas 1–11 selecionam linhas) — Fase 6.
+            // Desambiguação de '1' (linha 1) vs '10'/'11': após '1', apenas '0'/'1'
+            // formam 10/11; qualquer outro dígito confirma a linha 1 e é reprocessado.
+            // '1' sozinho confirma após ~350ms; '2'–'9' são inequívocos (selecionam na hora).
+            // ----------------------------------------------------------------
+            let keyBuffer = '';
+            let keyTimer = null;
+            function resetKeyboardBuffer() {
+                keyBuffer = '';
+                if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
+            }
+            function commitKey(value) {
+                resetKeyboardBuffer();
+                if (value >= 1 && value <= N_LINES) toggleResponse(value);
+            }
+            function handleDigitKey(digit) {
+                if (keyBuffer === '1') {
+                    if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
+                    if (digit === '0') { commitKey(10); return; } // "10"
+                    if (digit === '1') { commitKey(11); return; } // "11"
+                    commitKey(1);            // outro dígito: confirma a linha 1...
+                    handleDigitKey(digit);   // ...e reprocessa o dígito atual como nova entrada
+                    return;
+                }
+                if (digit === '1') {
+                    keyBuffer = '1';
+                    keyTimer = setTimeout(() => commitKey(1), 350); // pode virar 10/11
+                    return;
+                }
+                commitKey(parseInt(digit, 10)); // 2–9 inequívocos; '0' sozinho é ignorado (não há linha 0)
+            }
+            function onTestKeydown(e) {
+                // Só durante um item ativo (área de teste visível) e fora de campos de formulário.
+                if (testArea.style.display !== 'block') return;
+                if (state.responseLocked) return;
+                const tag = (e.target && e.target.tagName) || '';
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                if (/^[0-9]$/.test(e.key)) {
+                    e.preventDefault();
+                    handleDigitKey(e.key);
+                }
+            }
+
+            // Tela cheia opcional (o ângulo percebido depende de tamanho/DPI da tela).
+            function toggleFullscreen() {
+                const el = document.documentElement;
+                try {
+                    if (!document.fullscreenElement) {
+                        (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
+                    } else {
+                        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+                    }
+                } catch (e) { /* fullscreen indisponível */ }
             }
             
             // Carrega o item atual do banco fixo da fase (Fase 2). Sem aleatoriedade:
@@ -565,37 +684,79 @@
                 responseSemicircle.innerHTML = '';
                 ALL_INDICES.forEach(index => {
                     const angle = indexToAngle(index);
+                    // Hitbox: alvo de toque largo (~40px), focável e acessível por teclado.
+                    const hit = document.createElement('div');
+                    hit.className = 'response-hitbox';
+                    hit.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
+                    hit.dataset.index = index;
+                    hit.dataset.angle = angle;
+                    hit.setAttribute('role', 'button');
+                    hit.setAttribute('tabindex', '0');
+                    hit.setAttribute('aria-label', `Linha ${index} (${angle} graus)`);
+                    hit.setAttribute('aria-pressed', 'false');
+
+                    // Linha fina visível (mesma convenção geométrica; pivô no centro da hitbox).
                     const line = document.createElement('div');
-                    const label = document.createElement('div');
                     line.className = 'response-line';
-                    // Mesma origem (bottom center) e mesma fórmula de rotação do estímulo.
-                    line.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
-                    line.dataset.angle = angle;
-                    line.dataset.index = index;
+
+                    const label = document.createElement('div');
                     label.textContent = index;
-                    label.className = 'absolute text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center cursor-pointer';
-                    label.style.top = '-12px';
-                    label.style.left = '50%';
-                    label.style.transform = `translateX(-50%) rotate(${-lineRotation(angle)}deg)`; // contra-rotação: dígito sempre na vertical
-                    const clickHandler = () => handleResponseClick(line, index);
-                    line.addEventListener('click', clickHandler);
-                    label.addEventListener('click', clickHandler);
-                    line.appendChild(label);
-                    responseSemicircle.appendChild(line);
+                    label.className = 'response-label text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center';
+                    label.style.transform = `translateX(-50%) rotate(${-lineRotation(angle)}deg)`; // contra-rotação: dígito na vertical
+                    label.setAttribute('aria-hidden', 'true');
+
+                    hit.appendChild(line);
+                    hit.appendChild(label);
+                    // Teclado: Enter/Espaço na linha focada (Tab) seleciona aquela linha (índice inequívoco).
+                    hit.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                            e.preventDefault();
+                            toggleResponse(index);
+                        }
+                    });
+                    responseSemicircle.appendChild(hit);
                 });
             }
 
-            function handleResponseClick(lineElement, index) {
+            // Seleção por PONTEIRO: identifica a linha cujo ângulo é o mais próximo do clique/toque,
+            // relativo ao pivô (centro inferior do semicírculo). Robusto à sobreposição das hitboxes.
+            function selectNearestFromEvent(e) {
+                if (state.responseLocked || state.selectedResponses.length >= 2) return;
+                const rect = responseSemicircle.getBoundingClientRect();
+                const point = (e.touches && e.touches[0]) ? e.touches[0] : e;
+                const px = rect.left + rect.width / 2; // pivô x (centro)
+                const py = rect.bottom;                // pivô y (base)
+                const dx = point.clientX - px;
+                const dy = py - point.clientY;          // para cima = positivo
+                if (dy < 0) return;                     // clique abaixo do pivô: ignora
+                let theta = Math.atan2(dy, dx) * 180 / Math.PI; // 0 (direita) .. 180 (esquerda)
+                theta = Math.max(0, Math.min(180, theta));
+                const lineAngle = 180 - theta;          // índice 1=0° (esq.), 11=180° (dir.)
+                let index = Math.round(lineAngle / ANGLE_STEP) + 1;
+                index = Math.max(1, Math.min(N_LINES, index));
+                toggleResponse(index);
+            }
+
+            // Seleção/deseleção de uma linha (usada por clique, Enter/Espaço e teclas 1–11).
+            function toggleResponse(index) {
+                if (state.responseLocked) return;
                 if (state.selectedResponses.length >= 2) return;
-                const existingSelection = state.selectedResponses.find(sel => sel.index === index);
-                if (existingSelection) {
+                const hit = responseSemicircle.querySelector(`.response-hitbox[data-index="${index}"]`);
+                if (!hit) return;
+                const line = hit.querySelector('.response-line');
+                const existing = state.selectedResponses.find(sel => sel.index === index);
+                if (existing) {
                     state.selectedResponses = state.selectedResponses.filter(sel => sel.index !== index);
-                    lineElement.classList.remove('selected');
+                    line.classList.remove('selected');
+                    hit.setAttribute('aria-pressed', 'false');
                 } else {
-                    state.selectedResponses.push({ index, angle: indexToAngle(index), element: lineElement });
-                    lineElement.classList.add('selected');
+                    state.selectedResponses.push({ index, angle: indexToAngle(index), hit, line });
+                    line.classList.add('selected');
+                    hit.setAttribute('aria-pressed', 'true');
                 }
                 if (state.selectedResponses.length === 2) {
+                    state.responseLocked = true; // impede cliques/teclas após 2 seleções
+                    responseSemicircle.style.pointerEvents = 'none';
                     checkAnswer();
                 }
             }
@@ -663,13 +824,14 @@
                 if (isCorrect) {
                     state.score++;
                     if (state.phase === 'practice') {
-                        feedbackMessage.textContent = 'Correto!';
+                        // Feedback NÃO depende só de cor: ícone + texto (WCAG).
+                        feedbackMessage.textContent = '✓ Correto!';
                         feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-green-600';
                         playTone('correct');
                     }
                 } else {
                      if (state.phase === 'practice') {
-                        feedbackMessage.textContent = 'Incorreto.';
+                        feedbackMessage.textContent = '✗ Incorreto.';
                         feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-red-600';
                         playTone('incorrect');
                     }
@@ -677,8 +839,8 @@
 
                 if (state.phase === 'practice') {
                     state.selectedResponses.forEach(sel => {
-                        sel.element.classList.remove('selected');
-                        sel.element.classList.add(isCorrect ? 'correct' : 'incorrect');
+                        sel.line.classList.remove('selected');
+                        sel.line.classList.add(isCorrect ? 'correct' : 'incorrect');
                     });
                 }
 
@@ -716,6 +878,9 @@
                 }
                 state.currentItem++;
                 state.selectedResponses = [];
+                state.responseLocked = false;             // libera entrada para o novo item
+                responseSemicircle.style.pointerEvents = '';
+                resetKeyboardBuffer();
                 feedbackMessage.textContent = '';
                 updateProgress();
                 loadCurrentItem();
@@ -1039,6 +1204,14 @@
             exportPdfBtn.addEventListener('click', exportToPdf);
             exportJsonBtn.addEventListener('click', exportToJson);
             exportCsvBtn.addEventListener('click', exportToCsv);
+
+            // Seleção por ponteiro (mouse/toque): linha mais próxima do ângulo do clique.
+            responseSemicircle.addEventListener('click', selectNearestFromEvent);
+            // Acessibilidade: seleção por teclado (1–11) durante o teste/prática.
+            document.addEventListener('keydown', onTestKeydown);
+            // Tela cheia opcional.
+            const fullscreenBtn = document.getElementById('fullscreenBtn');
+            if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
 
             // Oferece retomar um teste interrompido por reabertura acidental (sem dados pessoais).
             offerResume();
