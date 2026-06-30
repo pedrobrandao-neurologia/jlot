@@ -291,22 +291,125 @@
                 return (n % 2 === 0) ? 'SHORT_A' : 'SHORT_B';
             }
 
-            // ----------------------------------------------------------------
-            // REFERÊNCIA HISTÓRICA — DESATIVADA (Fase 2/3)
-            // A tabela de Qualls et al. (2000) aplicava-se aos itens OFICIAIS da forma
-            // curta de Benton, que NÃO estão presentes neste banco customizado.
-            // Portanto, estas normas NÃO são válidas para LONG_30/SHORT_A/SHORT_B e
-            // permanecem aqui apenas como referência. Veja NORMS (Fase 3), onde esta
-            // tabela é migrada com a flag applicable=false.
-            //
-            // const NORMATIVE_DATA_SHORT_FORM = {
-            //   // [Percentil (% cumulativa), Interpretação] — Qualls et al. (2000), Arch Clin Neuropsychol.
-            //   0: ['<1','Déficit Severo'], 1: ['<1','Déficit Severo'], 2: ['<1','Déficit Severo'],
-            //   3: ['<1','Déficit Severo'], 4: ['<1','Déficit Severo'], 5: ['<1','Déficit Severo'],
-            //   6: ['11','Déficit Moderado'], 7: ['22','Déficit Moderado'], 8: ['~30','Déficit Leve'],
-            //   9: ['~35','Déficit Leve'], 10: ['~42','Limítrofe'], 11: ['~57','Normal'],
-            //   12: ['~72','Normal'], 13: ['~91','Normal'], 14: ['~98','Normal'], 15: ['>99','Normal'], 16: ['>99','Normal']
-            // };
+            // ================================================================
+            // MOTOR NORMATIVO (Fase 3) — objeto único, VERSIONADO, com 'source' por tabela.
+            // Estrutura numérica de saída por escore:
+            //   { percentile: number|null, band: 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null,
+            //     ciLow?: number, ciHigh?: number }
+            // Princípio: NUNCA exibir percentil numérico sem fonte. Ausência -> percentile:null + band:null.
+            // ================================================================
+            const NORMS = {
+                version: '1.0.0',
+
+                // Normas por FORMA. O banco atual é CUSTOMIZADO -> sem normas válidas (applicable:false).
+                // Quando o usuário coletar normas locais com ESTE banco, preencher table e applicable:true.
+                forms: {
+                    // // TODO normas locais (banco customizado) — preencher table: { rawScore: {percentile, band, ciLow?, ciHigh?} }
+                    LONG_30: {
+                        applicable: false,
+                        source: 'Normatização local pendente (banco customizado)',
+                        // Ajuste +1 para mulheres: vem das normas da forma COMPLETA de Benton.
+                        // NÃO há fonte que o valide para este banco -> desligado por padrão (configurável).
+                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO Benton forma completa; não validado p/ este banco' } },
+                        table: null
+                    },
+                    SHORT_A: {
+                        applicable: false,
+                        source: 'Normatização local pendente (banco customizado)',
+                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO não validado p/ este banco' } },
+                        table: null
+                    },
+                    SHORT_B: {
+                        applicable: false,
+                        source: 'Normatização local pendente (banco customizado)',
+                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO não validado p/ este banco' } },
+                        table: null
+                    }
+                },
+
+                // REFERÊNCIA HISTÓRICA — DESATIVADA. Aplicava-se aos itens OFICIAIS da forma curta
+                // de Benton (AUSENTES neste app). Migrada aqui apenas para documentação (applicable:false).
+                // NOTA: a tabela original de Qualls possui inconsistências; valores "% cumulativa" não
+                // são percentis pontuais limpos. Entradas duvidosas (~, <, >) -> percentile:null + // TODO.
+                historical: {
+                    QUALLS_2000_SHORT_OFFICIAL: {
+                        applicable: false,
+                        appliesTo: 'Itens OFICIAIS da forma curta de Benton (não presentes neste banco)',
+                        source: 'Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton Judgment of Line Orientation Test. Archives of Clinical Neuropsychology, 15(2), 159-163.',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Benton forma completa; // TODO confirmar validade p/ forma curta' } },
+                        // rawScore -> { percentile, band }. Só 6 e 7 tinham % cumulativa "limpa".
+                        table: {
+                            0:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            1:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            2:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            3:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            4:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            5:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            6:  { percentile: 11,   band: 'moderado' },
+                            7:  { percentile: 22,   band: 'moderado' },
+                            8:  { percentile: null, band: 'leve' },     // // TODO original '~30' (inconsistente)
+                            9:  { percentile: null, band: 'leve' },     // // TODO original '~35' (inconsistente)
+                            10: { percentile: null, band: 'limitrofe' },// // TODO original '~42' (inconsistente)
+                            11: { percentile: null, band: 'normal' },   // // TODO original '~57' (inconsistente)
+                            12: { percentile: null, band: 'normal' },   // // TODO original '~72' (inconsistente)
+                            13: { percentile: null, band: 'normal' },   // // TODO original '~91' (inconsistente)
+                            14: { percentile: null, band: 'normal' },   // // TODO original '~98' (inconsistente)
+                            15: { percentile: null, band: 'normal' },   // // TODO original '>99'
+                            16: { percentile: null, band: 'normal' }    // // TODO original '>99'
+                        }
+                    }
+                },
+
+                // GANCHOS para ajustes demográficos (sem valores inventados).
+                demographicAdjustments: {
+                    age:       { source: null, table: null }, // // TODO MOANS (Steinberg et al., 2005): idade/QI
+                    education: { source: null, table: null }, // // TODO NEURONORMA (Calvo et al., 2012): escolaridade
+                    sex:       { source: null, table: null }  // // TODO NEURONORMA: sexo
+                }
+            };
+
+            // Função PURA: interpreta um escore bruto recebendo a demografia DE FORA.
+            // demographics = { sex, ageYears, educationYears } (qualquer um pode ser null).
+            // Retorna { rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments }.
+            function computeResult({ rawScore, form, demographics }) {
+                const demo = demographics || {};
+                const sex = demo.sex != null ? demo.sex : null;
+                const ageYears = demo.ageYears != null ? demo.ageYears : null;
+                const educationYears = demo.educationYears != null ? demo.educationYears : null;
+
+                const formNorm = (NORMS.forms && NORMS.forms[form]) || null;
+                const appliedAdjustments = [];
+                let adjustedScore = rawScore;
+                let percentile = null, band = null, ciLow, ciHigh;
+                let normSource = formNorm ? formNorm.source : 'Norma não definida para esta forma';
+
+                if (formNorm && formNorm.applicable && formNorm.table) {
+                    // Ajuste +1 para mulheres: SÓ quando a norma o habilita E o sexo é informado.
+                    const fpo = formNorm.adjustments && formNorm.adjustments.femalePlusOne;
+                    if (fpo && fpo.enabled && sex === 'Feminino') {
+                        adjustedScore = rawScore + 1;
+                        appliedAdjustments.push({ type: 'femalePlusOne', delta: 1, source: fpo.source });
+                    }
+                    // // TODO ajuste por idade (MOANS) — sem tabela => não aplicado.
+                    // // TODO ajuste por escolaridade/sexo (NEURONORMA) — sem tabela => não aplicado.
+                    const entry = formNorm.table[adjustedScore] || null;
+                    if (entry) {
+                        percentile = entry.percentile != null ? entry.percentile : null;
+                        band = entry.band != null ? entry.band : null;
+                        if (entry.ciLow != null) ciLow = entry.ciLow;
+                        if (entry.ciHigh != null) ciHigh = entry.ciHigh;
+                    }
+                }
+                // Sem norma aplicável -> percentile:null, band:null (N/A); normSource explica o motivo.
+
+                const result = {
+                    rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments,
+                    demographics: { sex, ageYears, educationYears }, normsVersion: NORMS.version
+                };
+                if (ciLow != null) result.ciLow = ciLow;
+                if (ciHigh != null) result.ciHigh = ciHigh;
+                return result;
+            }
 
             // Estado do Teste
             let state = {
@@ -316,8 +419,22 @@
                 resultsData: [],
                 items: [],            // itens (com d) da fase atual, na ordem do banco
                 form: null,           // 'PRACTICE_5' | 'SHORT_A' | 'SHORT_B' | 'LONG_30'
-                currentItemData: null // item atual { id, pair, d }
+                currentItemData: null,// item atual { id, pair, d }
+                // Demografia recebida DE FORA (plataforma-hospedeira). Qualquer campo pode ser null.
+                // A tela de gênero é apenas FALLBACK opcional para uso standalone.
+                demographics: { sex: null, ageYears: null, educationYears: null }
             };
+
+            // Configuração injetada pela plataforma-hospedeira (opcional), antes do carregamento do app:
+            //   window.JLOT_CONFIG = { demographics: { sex, ageYears, educationYears },
+            //                          shortForm: 'SHORT_A'|'SHORT_B', parallelMode: bool }
+            (function applyHostConfig() {
+                const cfg = (typeof window !== 'undefined' && window.JLOT_CONFIG) ? window.JLOT_CONFIG : null;
+                if (!cfg) return;
+                if (cfg.demographics) state.demographics = { ...state.demographics, ...cfg.demographics };
+                if (cfg.shortForm === 'SHORT_A' || cfg.shortForm === 'SHORT_B') TEST_CONFIG.shortForm = cfg.shortForm;
+                if (typeof cfg.parallelMode === 'boolean') TEST_CONFIG.parallelMode = cfg.parallelMode;
+            })();
             
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -551,35 +668,57 @@
                 }
             }
             
-            // INTERIM (Fase 2): este banco é CUSTOMIZADO; normas publicadas (Qualls etc.)
-            // NÃO se aplicam. Não exibimos percentil numérico. A Fase 3 substitui isto
-            // por computeResult({ rawScore, form, demographics }) com o objeto NORMS.
-            const PENDING_NORM_SOURCE = 'Normatização local pendente (banco customizado)';
+            // Banda -> rótulo legível (apenas apresentação; o dado bruto é band).
+            const BAND_LABELS = {
+                severo: 'Déficit Severo', moderado: 'Déficit Moderado', leve: 'Déficit Leve',
+                limitrofe: 'Limítrofe', normal: 'Normal'
+            };
+
+            // Constrói o resultado normativo a partir do estado atual + demografia recebida.
+            function buildNormativeResult() {
+                return computeResult({ rawScore: state.score, form: state.form, demographics: state.demographics });
+            }
 
             function displayResults() {
+                const r = buildNormativeResult();
                 const accuracy = state.totalItems > 0 ? ((state.score / state.totalItems) * 100).toFixed(2) : 0;
+                const percentileText = r.percentile == null ? 'N/A — normas locais pendentes' : `${r.percentile}`;
+                const bandText = r.band == null ? 'N/A' : (BAND_LABELS[r.band] || r.band);
 
                 let summaryHTML = `<p><strong>Pontuação Bruta:</strong> ${state.score} de ${state.totalItems} acertos (${accuracy}%).</p>`;
                 summaryHTML += `<p><strong>Forma aplicada:</strong> ${state.form}</p>`;
-                summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil:</strong> N/A — normas locais pendentes</p>
-                                <p><strong>Interpretação Normativa:</strong> <span class="font-bold">N/A</span></p>`;
+                if (r.adjustedScore !== r.rawScore) {
+                    summaryHTML += `<p><strong>Pontuação Ajustada:</strong> ${r.adjustedScore} (${r.appliedAdjustments.map(a => a.type).join(', ')})</p>`;
+                }
+                summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil:</strong> ${percentileText}</p>
+                                <p><strong>Interpretação Normativa:</strong> <span class="font-bold">${bandText}</span></p>`;
                 scoreSummary.innerHTML = summaryHTML;
-                normativeSource.textContent = 'Itens deste banco são originais/customizados; normas publicadas (Qualls et al., 2000) NÃO se aplicam. A interpretação por percentil será reativada com normas locais coletadas com ESTE banco. ' + PENDING_NORM_SOURCE + '.';
+
+                let sourceText = `Fonte das normas: ${r.normSource}.`;
+                if (r.percentile == null) {
+                    sourceText += ' Itens originais/customizados; normas publicadas (Qualls et al., 2000) NÃO se aplicam. A interpretação por percentil será reativada com normas locais coletadas com ESTE banco.';
+                }
+                normativeSource.textContent = sourceText;
             }
 
             function getFullResultsObject() {
+                const r = buildNormativeResult();
                 return {
                     summary: {
                         date: new Date().toISOString(),
-                        participantGender: state.participantGender,
+                        participantGender: state.participantGender, // back-compat (fallback standalone)
+                        demographics: r.demographics,
                         form: state.form,
                         testVersion: `${state.totalItems} itens`,
-                        rawScore: state.score,
+                        rawScore: r.rawScore,
+                        adjustedScore: r.adjustedScore,
                         totalItems: state.totalItems,
                         accuracy: (state.score / state.totalItems * 100).toFixed(2) + '%',
-                        percentile: null,            // // TODO normas locais pendentes para o banco customizado
-                        band: null,
-                        normSource: PENDING_NORM_SOURCE
+                        percentile: r.percentile,
+                        band: r.band,
+                        normSource: r.normSource,
+                        normsVersion: r.normsVersion,
+                        appliedAdjustments: r.appliedAdjustments
                     },
                     trials: state.resultsData
                 };
@@ -667,6 +806,8 @@
                 const selectedGender = document.querySelector('input[name="gender"]:checked');
                 if (selectedGender) {
                     state.participantGender = selectedGender.value;
+                    // Fallback standalone: alimenta a demografia se o host não a forneceu.
+                    if (state.demographics.sex == null) state.demographics.sex = selectedGender.value;
                     genderError.textContent = '';
                     // Prática: banco fixo PRACTICE_5 (separado; não usa normas).
                     startPhase('practice', ITEM_BANKS.PRACTICE_5, 'PRACTICE_5');
