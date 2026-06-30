@@ -17,11 +17,31 @@
             -moz-osx-font-smoothing: grayscale;
         }
 
+        /*
+         * CONVENÇÃO GEOMÉTRICA UNIFICADA (Fase 1)
+         * Estímulo e resposta usam a MESMA origem de transformação (bottom center)
+         * e a MESMA fórmula de rotação (rotate(angle - 90)).
+         * Assim, cada índice 1..11 corresponde a UMA linha visualmente inequívoca:
+         *   índice 1  = 0°   -> rotate(-90deg) -> raio horizontal apontando à ESQUERDA
+         *   índice 6  = 90°  -> rotate(0deg)   -> raio vertical
+         *   índice 11 = 180° -> rotate(+90deg) -> raio horizontal apontando à DIREITA
+         * Os índices 1 e 11 ficam visualmente distintos (não mais idênticos).
+         */
+        .stimulus-cell {
+            position: relative;
+            width: 160px;
+            height: 124px;
+        }
+
         .stimulus-line {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
             width: 4px;
-            height: 100px; /* Comprimento consistente da linha de estímulo */
+            height: 104px; /* Comprimento consistente da linha de estímulo */
             background-color: #DC2626; /* Vermelho vivo para destaque */
-            transform-origin: center;
+            transform-origin: bottom center;
+            border-radius: 2px;
             transition: transform 0.3s ease;
         }
 
@@ -181,7 +201,19 @@
             const PRACTICE_TRIALS = 5;
             const SHORT_TEST_ITEMS = 15;
             const LONG_TEST_ITEMS = 30;
-            const ANGLES = Array.from({ length: 11 }, (_, i) => i * (180 / 10)); // 0, 18, 36, ... 180
+
+            // ----------------------------------------------------------------
+            // GEOMETRIA (convenção única para estímulo e resposta) — Fase 1
+            // Índice k (1..11) -> ângulo (k-1)*18 graus: 1=0°, 6=90°, 11=180°.
+            // Esquerda = índices 1–5 (0–72°); vertical = 6 (90°); direita = 7–11 (108–180°).
+            // ----------------------------------------------------------------
+            const N_LINES = 11;
+            const ANGLE_STEP = 18;
+            const ALL_INDICES = Array.from({ length: N_LINES }, (_, i) => i + 1); // 1..11
+            const indexToAngle = idx => (idx - 1) * ANGLE_STEP;                   // 1->0 ... 11->180
+            // Mesma fórmula de rotação para estímulo e resposta (origem bottom center):
+            const lineRotation = angle => angle - 90; // 0°->-90 (esq.), 90°->0 (vert.), 180°->+90 (dir.)
+            const ANGLES = ALL_INDICES.map(indexToAngle); // 0, 18, 36, ... 180 (compat.)
 
             // Dados Normativos para a forma curta (15 itens)
             const NORMATIVE_DATA_SHORT_FORM = {
@@ -233,131 +265,130 @@
             }
 
             function generateTargets() {
-                let availableAngles = [...ANGLES];
+                // Fase 1: alvos aleatórios (pares de ÍNDICES 1..11). A partir da Fase 2,
+                // o fluxo de TESTE usa bancos fixos; esta função serve só de fallback/prática.
                 let targets;
                 do {
-                    const shuffled = shuffleArray(availableAngles);
-                    targets = [shuffled[0], shuffled[1]].sort((a,b) => a - b);
+                    const shuffled = shuffleArray([...ALL_INDICES]);
+                    targets = [shuffled[0], shuffled[1]].sort((a, b) => a - b);
                 } while (targets[0] === state.lastTrialTargets[0] && targets[1] === state.lastTrialTargets[1]);
                 state.lastTrialTargets = targets;
-                state.currentTargets = targets;
+                state.currentTargets = targets; // array de índices
             }
 
             function createStimulusLines() {
                 stimulusLinesContainer.innerHTML = '';
-                state.currentTargets.forEach(angle => {
+                state.currentTargets.forEach(index => {
+                    const angle = indexToAngle(index);
+                    const cell = document.createElement('div');
+                    cell.className = 'stimulus-cell';
                     const line = document.createElement('div');
                     line.className = 'stimulus-line';
-                    line.style.transform = `rotate(${90 - angle}deg)`;
-                    stimulusLinesContainer.appendChild(line);
+                    // Mesma origem (bottom center) e mesma fórmula de rotação da resposta.
+                    line.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
+                    cell.appendChild(line);
+                    stimulusLinesContainer.appendChild(cell);
                 });
             }
 
             function createResponseLines() {
                 responseSemicircle.innerHTML = '';
-                ANGLES.forEach((angle, index) => {
+                ALL_INDICES.forEach(index => {
+                    const angle = indexToAngle(index);
                     const line = document.createElement('div');
                     const label = document.createElement('div');
                     line.className = 'response-line';
-                    line.style.position = 'absolute';
-                    line.style.left = '50%';
-                    line.style.bottom = '0';
-                    line.style.height = '150px';
-                    line.style.transformOrigin = 'bottom center';
-                    line.style.transform = `translateX(-50%) rotate(${90 - angle}deg)`;
+                    // Mesma origem (bottom center) e mesma fórmula de rotação do estímulo.
+                    line.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
                     line.dataset.angle = angle;
-                    line.dataset.index = index + 1;
-                    label.textContent = index + 1;
+                    line.dataset.index = index;
+                    label.textContent = index;
                     label.className = 'absolute text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center cursor-pointer';
                     label.style.top = '-12px';
                     label.style.left = '50%';
-                    label.style.transform = `translateX(-50%) rotate(${angle - 90}deg)`;
-                    const clickHandler = () => handleResponseClick(line, angle, index + 1);
+                    label.style.transform = `translateX(-50%) rotate(${-lineRotation(angle)}deg)`; // contra-rotação: dígito sempre na vertical
+                    const clickHandler = () => handleResponseClick(line, index);
                     line.addEventListener('click', clickHandler);
                     label.addEventListener('click', clickHandler);
                     line.appendChild(label);
                     responseSemicircle.appendChild(line);
                 });
             }
-            
-            function handleResponseClick(lineElement, angle, index) {
+
+            function handleResponseClick(lineElement, index) {
                 if (state.selectedResponses.length >= 2) return;
                 const existingSelection = state.selectedResponses.find(sel => sel.index === index);
                 if (existingSelection) {
                     state.selectedResponses = state.selectedResponses.filter(sel => sel.index !== index);
                     lineElement.classList.remove('selected');
                 } else {
-                    state.selectedResponses.push({ index, angle, element: lineElement });
+                    state.selectedResponses.push({ index, angle: indexToAngle(index), element: lineElement });
                     lineElement.classList.add('selected');
                 }
                 if (state.selectedResponses.length === 2) {
                     checkAnswer();
                 }
             }
-            
-            function classifyError(targetAngles, selectedAngles) {
-                const errors = [];
-                const getQuadrant = (angle) => {
+
+            // ----------------------------------------------------------------
+            // PONTUAÇÃO (Fase 1) — comparação por CONJUNTO DE ÍNDICES.
+            // Sem qualquer equivalência 0°/180° (isHorizontal) e sem pareamento por ângulo.
+            // ----------------------------------------------------------------
+            // Função pura: isCorrect = (conjunto de índices selecionados === conjunto-alvo).
+            function scoreTrial(targetIndices, selectedIndices) {
+                const t = [...targetIndices].sort((a, b) => a - b);
+                const s = [...selectedIndices].sort((a, b) => a - b);
+                const isCorrect = t.length === s.length && t.every((v, i) => v === s[i]);
+                const errorType = isCorrect ? 'none' : classifyError(t, s);
+                return { isCorrect, errorType };
+            }
+
+            // Classificação de erro de Benton operando sobre ÍNDICES (alinhado, sem desalinhar alvo×resposta).
+            // Categorias: within_quadrant_displacement, misperception_v, misperception_h,
+            // quadrant_displacement e 'parcial' (1 de 2 corretos). Combinações são unidas por '|'.
+            function classifyError(targetIndices, selectedIndices) {
+                const targets = [...targetIndices].sort((a, b) => a - b);
+                const selected = [...selectedIndices].sort((a, b) => a - b);
+
+                const correctSelections = selected.filter(idx => targets.includes(idx));
+                if (correctSelections.length === 2) return 'none';
+                if (correctSelections.length === 1) return 'parcial';
+
+                // 0 acertos: pareia cada seleção ao alvo mais próximo (minimiza desalinhamento).
+                // Com 2 alvos × 2 seleções há apenas 2 pareamentos possíveis; escolhe o de menor distância total.
+                const dist = (a, b) => Math.abs(a - b);
+                const pairingDirect = dist(targets[0], selected[0]) + dist(targets[1], selected[1]);
+                const pairingSwap = dist(targets[0], selected[1]) + dist(targets[1], selected[0]);
+                const pairs = pairingSwap < pairingDirect
+                    ? [[targets[0], selected[1]], [targets[1], selected[0]]]
+                    : [[targets[0], selected[0]], [targets[1], selected[1]]];
+
+                const getQuadrant = (idx) => {
+                    const angle = indexToAngle(idx);
                     if (angle < 90) return 'left';
                     if (angle > 90) return 'right';
-                    return 'center'; // Vertical
+                    return 'center'; // vertical
                 };
-                const isHorizontal = (angle) => angle === 0 || angle === 180;
-                const isVertical = (angle) => angle === 90;
+                const isHorizontal = (idx) => idx === 1 || idx === N_LINES;   // 0° ou 180°
+                const isVertical = (idx) => indexToAngle(idx) === 90;          // 90°
 
-                const selected = [...selectedAngles].sort((a,b) => a-b);
-                const targets = [...targetAngles].sort((a,b) => a-b);
-                
-                const correctSelections = selected.filter(angle => targets.includes(angle));
-                if (correctSelections.length === 1) {
-                     errors.push('parcial');
-                } else if (correctSelections.length === 0) {
-                    // Analisa os dois erros
-                    for(let i = 0; i < 2; i++) {
-                        const target = targets[i];
-                        const selection = selected[i];
-                        
-                        if (isHorizontal(target) && !isHorizontal(selection)) errors.push('misperception_h');
-                        else if (isVertical(target) && !isVertical(selection)) errors.push('misperception_v');
-                        else if (getQuadrant(target) !== getQuadrant(selection)) errors.push('quadrant_displacement');
-                        else errors.push('within_quadrant_displacement');
-                    }
-                }
+                const errors = pairs.map(([target, selection]) => {
+                    if (target === selection) return null; // este par está correto
+                    if (isHorizontal(target) && !isHorizontal(selection)) return 'misperception_h';
+                    if (isVertical(target) && !isVertical(selection)) return 'misperception_v';
+                    if (getQuadrant(target) !== getQuadrant(selection)) return 'quadrant_displacement';
+                    return 'within_quadrant_displacement';
+                }).filter(Boolean);
+
                 return errors.length > 0 ? errors.join('|') : 'none';
             }
 
             function checkAnswer() {
                 const reactionTime = (new Date() - state.startTime) / 1000;
-                const selectedAngles = state.selectedResponses.map(sel => sel.angle);
-                const targetAngles = [...state.currentTargets];
-                
-                const isHorizontal = angle => angle === 0 || angle === 180;
-                let targetsToCheck = [...targetAngles];
-                let selectionsToCheck = [...selectedAngles];
+                const selectedIndices = state.selectedResponses.map(sel => sel.index);
+                const targetIndices = [...state.currentTargets];
 
-                // Remove correspondências exatas primeiro
-                targetsToCheck = targetsToCheck.filter(target => {
-                    const matchIndex = selectionsToCheck.indexOf(target);
-                    if (matchIndex > -1) {
-                        selectionsToCheck.splice(matchIndex, 1);
-                        return false; // Alvo correspondido, removê-lo
-                    }
-                    return true; // Alvo não correspondido, mantê-lo
-                });
-                
-                // Verifica correspondências horizontais (0 e 180 são intercambiáveis)
-                targetsToCheck = targetsToCheck.filter(target => {
-                    if (isHorizontal(target)) {
-                        const horizontalMatchIndex = selectionsToCheck.findIndex(sel => isHorizontal(sel));
-                        if (horizontalMatchIndex > -1) {
-                            selectionsToCheck.splice(horizontalMatchIndex, 1);
-                            return false; // Alvo horizontal correspondido, removê-lo
-                        }
-                    }
-                    return true; // Manter alvo se não for horizontal ou se não houver correspondência
-                });
-
-                const isCorrect = targetsToCheck.length === 0 && selectionsToCheck.length === 0;
+                const { isCorrect, errorType } = scoreTrial(targetIndices, selectedIndices);
 
                 if (isCorrect) {
                     state.score++;
@@ -373,26 +404,27 @@
                         playTone('incorrect');
                     }
                 }
-                
-                if(state.phase === 'practice') {
+
+                if (state.phase === 'practice') {
                     state.selectedResponses.forEach(sel => {
                         sel.element.classList.remove('selected');
                         sel.element.classList.add(isCorrect ? 'correct' : 'incorrect');
                     });
                 }
 
-                const errorType = isCorrect ? 'none' : classifyError(targetAngles, selectedAngles.sort((a,b)=>a-b));
-
                 if (state.phase === 'test') {
+                    const sortedTargets = [...targetIndices].sort((a, b) => a - b);
+                    const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
                     state.resultsData.push({
                         trial: state.currentItem,
-                        targetAngles: targetAngles.sort((a,b)=>a-b).join('|'),
-                        selectedAngles: selectedAngles.sort((a,b)=>a-b).join('|'),
-                        selectedIndexes: state.selectedResponses.map(s => s.index).sort((a,b)=>a-b).join('|'),
+                        targetIndices: sortedTargets.join('|'),
+                        selectedIndices: sortedSelected.join('|'),
+                        targetAngles: sortedTargets.map(indexToAngle).join('|'),
+                        selectedAngles: sortedSelected.map(indexToAngle).join('|'),
                         isCorrect, errorType, reactionTime: reactionTime.toFixed(3)
                     });
                 }
-                
+
                 setTimeout(nextTrial, state.phase === 'practice' ? 1500 : 500);
             }
             
@@ -493,10 +525,10 @@
                     csvContent += `${key},${value}\n`;
                 });
                 csvContent += "\n";
-                const headers = "Trial,TargetAngles,SelectedAngles,SelectedIndexes,IsCorrect,ErrorType,ReactionTime(s)\n";
+                const headers = "Trial,TargetIndices,SelectedIndices,TargetAngles,SelectedAngles,IsCorrect,ErrorType,ReactionTime(s)\n";
                 csvContent += headers;
                 results.trials.forEach(res => {
-                    csvContent += `${res.trial},"${res.targetAngles}","${res.selectedAngles}","${res.selectedIndexes}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
+                    csvContent += `${res.trial},"${res.targetIndices}","${res.selectedIndices}","${res.targetAngles}","${res.selectedAngles}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
                 });
                 const link = document.createElement("a");
                 link.setAttribute("href", encodeURI(csvContent));
@@ -540,20 +572,21 @@
                 doc.text(summaryText, 14, 62);
 
                 const tableData = results.trials.map(res => {
-                    const targetIndexes = res.targetAngles.split('|').map(angle => ANGLES.indexOf(parseFloat(angle)) + 1).join(' e ');
-                    const selectedIndexes = res.selectedIndexes.replace('|', ' e ');
+                    const targetIndexes = res.targetIndices.split('|').join(' e ');
+                    const selectedIndexes = res.selectedIndices.split('|').join(' e ');
                     const resultDetail = res.isCorrect ? selectedIndexes : `Sel: ${selectedIndexes} (Alvo: ${targetIndexes})`;
                     return [
                         res.trial,
                         targetIndexes,
                         resultDetail,
                         res.isCorrect ? 'Correto' : 'Incorreto',
+                        res.errorType,
                         res.reactionTime
                     ];
                 });
 
                 doc.autoTable({
-                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tempo (s)']],
+                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tipo de Erro', 'Tempo (s)']],
                     body: tableData,
                     startY: 80,
                     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
