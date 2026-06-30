@@ -292,6 +292,45 @@
             }
 
             // ================================================================
+            // OPÇÕES METODOLÓGICAS — MODO PESQUISA (Fase 4). Todas DESLIGADAS por padrão.
+            // Com todas off, o comportamento é idêntico ao teste clássico.
+            // ================================================================
+            const RESEARCH_FLAGS = {
+                // Correção de assimetria esquerda↔direita (Treccani & Cubelli, 2011/2018):
+                // apresenta cada item de teste também na sua imagem espelhada e permite
+                // análise por linha individual (campo perLine nos dados).
+                balancedMode: false,
+                // Formas paralelas A/B para reteste longitudinal (modelo ímpar/par de Woodard).
+                // Espelha TEST_CONFIG.parallelMode (sincronizado em applyHostConfig).
+                parallelForms: false,
+                // Registra a separação angular-alvo por item (sempre informativo; não altera o fluxo).
+                recordAngularSeparation: true
+            };
+
+            // Espelhamento esquerda↔direita por transformação de índice: ângulo -> 180 - ângulo,
+            // o que equivale a índice k -> (N_LINES + 1) - k (12 - k). Vertical (6) é invariante.
+            const mirrorIndex = idx => (N_LINES + 1) - idx;
+            const mirrorPair = pair => pair.map(mirrorIndex).sort((a, b) => a - b);
+
+            // Separação angular do par (graus). Ângulos próximos = item mais difícil.
+            const angularSeparation = pair => Math.abs(indexToAngle(pair[0]) - indexToAngle(pair[1]));
+
+            // Expande os itens de TESTE conforme o modo. No modo balanceado, cada item
+            // gera dois sub-itens: original (mirrored:false) e espelhado (mirrored:true),
+            // ambos com o mesmo baseId. Fora do modo balanceado, retorna os itens inalterados.
+            function expandItemsForMode(items) {
+                if (!RESEARCH_FLAGS.balancedMode) {
+                    return items.map(it => ({ ...it, baseId: it.id, mirrored: false }));
+                }
+                const out = [];
+                items.forEach(it => {
+                    out.push({ ...it, baseId: it.id, mirrored: false });
+                    out.push({ ...it, id: it.id + 'm', baseId: it.id, mirrored: true, pair: mirrorPair(it.pair) });
+                });
+                return out;
+            }
+
+            // ================================================================
             // MOTOR NORMATIVO (Fase 3) — objeto único, VERSIONADO, com 'source' por tabela.
             // Estrutura numérica de saída por escore:
             //   { percentile: number|null, band: 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null,
@@ -427,13 +466,19 @@
 
             // Configuração injetada pela plataforma-hospedeira (opcional), antes do carregamento do app:
             //   window.JLOT_CONFIG = { demographics: { sex, ageYears, educationYears },
-            //                          shortForm: 'SHORT_A'|'SHORT_B', parallelMode: bool }
+            //                          shortForm: 'SHORT_A'|'SHORT_B', parallelMode: bool,
+            //                          flags: { balancedMode, parallelForms, recordAngularSeparation } }
             (function applyHostConfig() {
                 const cfg = (typeof window !== 'undefined' && window.JLOT_CONFIG) ? window.JLOT_CONFIG : null;
-                if (!cfg) return;
-                if (cfg.demographics) state.demographics = { ...state.demographics, ...cfg.demographics };
-                if (cfg.shortForm === 'SHORT_A' || cfg.shortForm === 'SHORT_B') TEST_CONFIG.shortForm = cfg.shortForm;
-                if (typeof cfg.parallelMode === 'boolean') TEST_CONFIG.parallelMode = cfg.parallelMode;
+                if (cfg) {
+                    if (cfg.demographics) state.demographics = { ...state.demographics, ...cfg.demographics };
+                    if (cfg.shortForm === 'SHORT_A' || cfg.shortForm === 'SHORT_B') TEST_CONFIG.shortForm = cfg.shortForm;
+                    if (typeof cfg.parallelMode === 'boolean') TEST_CONFIG.parallelMode = cfg.parallelMode;
+                    if (cfg.flags) Object.assign(RESEARCH_FLAGS, cfg.flags);
+                }
+                // Formas paralelas A/B são controladas por TEST_CONFIG.parallelMode; mantém os dois em sincronia.
+                if (RESEARCH_FLAGS.parallelForms) TEST_CONFIG.parallelMode = true;
+                RESEARCH_FLAGS.parallelForms = TEST_CONFIG.parallelMode;
             })();
             
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -604,14 +649,22 @@
                 if (state.phase === 'test') {
                     const sortedTargets = [...targetIndices].sort((a, b) => a - b);
                     const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
+                    const item = state.currentItemData || {};
+                    // Pontuação por linha individual (útil p/ análise de assimetria — modo balanceado).
+                    const perLine = sortedTargets.map(t => ({ index: t, hit: sortedSelected.includes(t) }));
                     state.resultsData.push({
                         trial: state.currentItem,
-                        itemId: state.currentItemData ? state.currentItemData.id : null,
-                        d: state.currentItemData ? state.currentItemData.d : null, // dificuldade heurística
+                        itemId: item.id != null ? item.id : null,
+                        baseId: item.baseId != null ? item.baseId : null,
+                        mirrored: item.mirrored === true,
+                        d: item.d != null ? item.d : null,                       // dificuldade heurística (0..1)
+                        angularSeparationDeg: item.angularSeparationDeg != null ? item.angularSeparationDeg : null,
+                        b: item.b != null ? item.b : null,                       // // TODO parâmetro IRT "b" (Calamia) — desconhecido p/ este banco
                         targetIndices: sortedTargets.join('|'),
                         selectedIndices: sortedSelected.join('|'),
                         targetAngles: sortedTargets.map(indexToAngle).join('|'),
                         selectedAngles: sortedSelected.map(indexToAngle).join('|'),
+                        perLine,
                         isCorrect, errorType, reactionTime: reactionTime.toFixed(3)
                     });
                 }
@@ -641,8 +694,16 @@
             
             function startPhase(phase, items, form) {
                 state.phase = phase;
-                // Anexa a dificuldade heurística 'd' a cada item; preserva a ordem do banco.
-                state.items = items.map(it => ({ ...it, d: angularDifficulty(it.pair) }));
+                // Modo balanceado (Fase 4) expande apenas itens de TESTE (prática não duplica).
+                const baseItems = phase === 'test'
+                    ? expandItemsForMode(items)
+                    : items.map(it => ({ ...it, baseId: it.id, mirrored: false }));
+                // Anexa dificuldade heurística 'd' e separação angular; preserva a ordem do banco.
+                state.items = baseItems.map(it => ({
+                    ...it,
+                    d: angularDifficulty(it.pair),
+                    angularSeparationDeg: angularSeparation(it.pair)
+                }));
                 state.form = form;
                 state.totalItems = state.items.length;
                 state.currentItem = 0;
