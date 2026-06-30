@@ -4,7 +4,9 @@
 
 Este repositório contém a implementação digital do **Teste de Julgamento da Orientação de Linhas (Judgment of Line Orientation Test – JLOT)**, instrumento clássico em **neuropsicologia clínica** utilizado para avaliar a capacidade visuoespacial de julgar a orientação relativa de linhas.
 
-O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebrovascular**, **demências** (especialmente a doença de Alzheimer e a demência com corpos de Lewy), **lesões parietais** e em investigações de **distúrbios visuoespaciais**. A versão digital proposta busca **modernizar a aplicação**, com registro automatizado de desempenho, feedback auditivo na fase de treino, e exportação de resultados em diferentes formatos (PDF, JSON, CSV).
+O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebrovascular**, **demências** (especialmente a doença de Alzheimer e a demência com corpos de Lewy), **lesões parietais** e em investigações de **distúrbios visuoespaciais**.
+
+Esta versão digital é uma **aplicação self-contained em um único arquivo** (`index.html`), pensada para **portabilidade** e **integração com plataformas-hospedeiras** (ex.: Nexo Cognitivo). Oferece registro automatizado de desempenho, feedback auditivo na fase de treino e exportação de resultados em PDF, JSON e CSV.
 
 ---
 
@@ -34,10 +36,21 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 
 ## 🖥️ Tecnologias Utilizadas
 
-* **[Tailwind CSS](https://tailwindcss.com/):** estilização responsiva e moderna.
+* **[Tailwind CSS](https://tailwindcss.com/) (via CDN):** estilização responsiva e moderna.
 * **JavaScript (vanilla):** lógica de aplicação do teste e registro de desempenho.
-* **[jsPDF](https://github.com/parallax/jsPDF) + AutoTable:** exportação de relatórios em PDF.
+* **[jsPDF](https://github.com/parallax/jsPDF) + AutoTable (via CDN):** exportação de relatórios em PDF.
 * Exportação de dados em **CSV** e **JSON** para análises secundárias.
+
+> ℹ️ Como Tailwind e jsPDF são carregados por **CDN**, é necessária **conexão com a internet** na primeira carga para o estilo completo e a exportação em PDF. A lógica do teste (medição e exportação JSON/CSV) é JavaScript puro e funciona mesmo sem os CDNs.
+
+---
+
+## ♿ Acessibilidade e Ergonomia
+
+* **Seleção por mouse/toque** (escolhe a linha mais próxima do ângulo do clique, robusto à sobreposição do leque) e **por teclado** (teclas **1–11**; `Tab` + `Enter`/`Espaço`).
+* **Foco visível**, rótulos **ARIA** nas linhas e **feedback não-só-cor** (ícone + texto + pista de espessura).
+* **Modo tela cheia** opcional e **proporção de tela constante** para estabilidade geométrica.
+* **Recuperação de sessão** em caso de reabertura acidental (via `sessionStorage`, **sem persistir dados pessoais**).
 
 ---
 
@@ -64,11 +77,11 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 1. Clone este repositório:
 
    ```bash
-   git clone https://github.com/seuusuario/jlot-digital.git
+   git clone https://github.com/pedrobrandao-neurologia/jlot.git
    ```
-2. Abra o arquivo `index.html` em um navegador moderno (Google Chrome, Firefox, Edge).
-3. Siga as instruções na tela.
-4. Ao término do teste, exporte os resultados no formato desejado.
+2. Abra o arquivo `index.html` em um navegador moderno (Google Chrome, Firefox, Edge) — com conexão à internet para os recursos via CDN.
+3. Siga as instruções na tela (mouse/toque ou teclas **1–11**).
+4. Ao término do teste, exporte os resultados no formato desejado (PDF, JSON ou CSV).
 
 ---
 
