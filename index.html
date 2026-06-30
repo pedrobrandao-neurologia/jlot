@@ -215,24 +215,108 @@
             const lineRotation = angle => angle - 90; // 0°->-90 (esq.), 90°->0 (vert.), 180°->+90 (dir.)
             const ANGLES = ALL_INDICES.map(indexToAngle); // 0, 18, 36, ... 180 (compat.)
 
-            // Dados Normativos para a forma curta (15 itens)
-            const NORMATIVE_DATA_SHORT_FORM = {
-                // Pontuação Ajustada: [Percentil (baseado em % Cumulativa da tabela), Interpretação]
-                // Fonte: Qualls et al. (2000). Arch Clin Neuropsychol.
-                // NOTA: A tabela original possui inconsistências. Esta implementação utiliza os valores de "% Cumulativa" diretamente como foram fornecidos.
-                0:  ['<1', 'Déficit Severo'], 1:  ['<1', 'Déficit Severo'], 2:  ['<1', 'Déficit Severo'],
-                3:  ['<1', 'Déficit Severo'], 4:  ['<1', 'Déficit Severo'], 5:  ['<1', 'Déficit Severo'],
-                6:  ['11', 'Déficit Moderado'], 7:  ['22', 'Déficit Moderado'], 8:  ['~30', 'Déficit Leve'],
-                9:  ['~35', 'Déficit Leve'], 10: ['~42', 'Limítrofe'], 11: ['~57', 'Normal'],
-                12: ['~72', 'Normal'], 13: ['~91', 'Normal'], 14: ['~98', 'Normal'], 15: ['>99', 'Normal'], 16: ['>99', 'Normal']
+            // ================================================================
+            // BANCOS DE ITENS FIXOS (Fase 2) — conjunto ORIGINAL/CUSTOMIZADO.
+            // NÃO são os itens proprietários de Benton/Qualls/Woodard.
+            // Convenção: cada item é um par de ÍNDICES de linha (1..11),
+            // onde índice k corresponde ao ângulo (k-1)*18 graus (1=0°, 6=90°, 11=180°).
+            // Esquerda = índices 1–5 (0–72°), vertical = 6 (90°), direita = 7–11 (108–180°).
+            // ================================================================
+            const ITEM_BANKS = {
+              // Banco original/customizado. NÃO corresponde aos itens proprietários de Benton.
+              // Balanceamento de ocorrências de linha no LONG_30: esquerda=26, vertical=6, direita=28
+              // (quase simétrico; o modo "balanceado" da Fase 4 espelha os itens e zera o resíduo).
+              // 'd' é uma dificuldade HEURÍSTICA (0..1) por configuração angular, NÃO validada empiricamente.
+              LONG_30: [
+                { id: 'L01', pair: [2, 9] }, { id: 'L02', pair: [5, 7] }, { id: 'L03', pair: [1, 6] },
+                { id: 'L04', pair: [3, 10] }, { id: 'L05', pair: [4, 8] }, { id: 'L06', pair: [2, 5] },
+                { id: 'L07', pair: [7, 11] }, { id: 'L08', pair: [3, 9] }, { id: 'L09', pair: [6, 10] },
+                { id: 'L10', pair: [1, 4] }, { id: 'L11', pair: [5, 9] }, { id: 'L12', pair: [2, 11] },
+                { id: 'L13', pair: [4, 7] }, { id: 'L14', pair: [8, 11] }, { id: 'L15', pair: [3, 6] },
+                { id: 'L16', pair: [5, 10] }, { id: 'L17', pair: [1, 8] }, { id: 'L18', pair: [4, 9] },
+                { id: 'L19', pair: [6, 8] }, { id: 'L20', pair: [2, 7] }, { id: 'L21', pair: [3, 11] },
+                { id: 'L22', pair: [5, 8] }, { id: 'L23', pair: [1, 10] }, { id: 'L24', pair: [4, 11] },
+                { id: 'L25', pair: [2, 6] }, { id: 'L26', pair: [7, 10] }, { id: 'L27', pair: [3, 8] },
+                { id: 'L28', pair: [5, 11] }, { id: 'L29', pair: [6, 9] }, { id: 'L30', pair: [4, 10] }
+              ],
+              // Formas curtas paralelas: A = itens ímpares de LONG_30, B = itens pares (método
+              // de divisão ímpar/par inspirado em Woodard, aplicado a ESTE banco — não são os itens de Woodard).
+              // São aproximadamente paralelas por intercalação; o equating definitivo deve ser empírico (normas locais).
+              SHORT_A: [
+                { id: 'A01', pair: [2, 9] }, { id: 'A02', pair: [1, 6] }, { id: 'A03', pair: [4, 8] },
+                { id: 'A04', pair: [7, 11] }, { id: 'A05', pair: [6, 10] }, { id: 'A06', pair: [5, 9] },
+                { id: 'A07', pair: [4, 7] }, { id: 'A08', pair: [3, 6] }, { id: 'A09', pair: [1, 8] },
+                { id: 'A10', pair: [6, 8] }, { id: 'A11', pair: [3, 11] }, { id: 'A12', pair: [1, 10] },
+                { id: 'A13', pair: [2, 6] }, { id: 'A14', pair: [3, 8] }, { id: 'A15', pair: [6, 9] }
+              ],
+              SHORT_B: [
+                { id: 'B01', pair: [5, 7] }, { id: 'B02', pair: [3, 10] }, { id: 'B03', pair: [2, 5] },
+                { id: 'B04', pair: [3, 9] }, { id: 'B05', pair: [1, 4] }, { id: 'B06', pair: [2, 11] },
+                { id: 'B07', pair: [8, 11] }, { id: 'B08', pair: [5, 10] }, { id: 'B09', pair: [4, 9] },
+                { id: 'B10', pair: [2, 7] }, { id: 'B11', pair: [5, 8] }, { id: 'B12', pair: [4, 11] },
+                { id: 'B13', pair: [7, 10] }, { id: 'B14', pair: [5, 11] }, { id: 'B15', pair: [4, 10] }
+              ],
+              // Itens de prática (familiarização) — fáceis, ausentes dos bancos de teste para evitar pré-exposição.
+              PRACTICE_5: [
+                { id: 'P01', pair: [6, 11] }, { id: 'P02', pair: [1, 3] }, { id: 'P03', pair: [9, 11] },
+                { id: 'P04', pair: [2, 8] }, { id: 'P05', pair: [1, 7] }
+              ]
             };
-            
+
+            // Dificuldade HEURÍSTICA por configuração angular (0=fácil .. 1=difícil). NÃO é validada.
+            // Mais difícil quando ambas as linhas são oblíquas (longe de 0/90/180) e quando estão angularmente próximas.
+            function angularDifficulty(pair) {
+              const ang = idx => (idx - 1) * 18;                 // 0..180
+              const a = ang(pair[0]), b = ang(pair[1]);
+              const anchorDist = t => Math.min(t, Math.abs(90 - t), 180 - t); // 0 nos âncoras 0/90/180
+              const obliquity = t => anchorDist(t) / 45;          // 0 (âncora) .. 1 (máx. em 45/135)
+              const sep = Math.abs(a - b) / 180;                  // 0..1
+              const raw = 0.6 * ((obliquity(a) + obliquity(b)) / 2) + 0.4 * (1 - sep);
+              return Math.round(raw * 100) / 100;
+            }
+
+            // Configuração de seleção de forma curta (sem UI dedicada; alterável por código/host).
+            const TEST_CONFIG = {
+                shortForm: 'SHORT_A',   // 'SHORT_A' (padrão) ou 'SHORT_B' (reteste)
+                parallelMode: false     // true: alterna A/B a cada aplicação (reteste longitudinal sem efeito de aprendizagem)
+            };
+
+            // Resolve qual banco de forma curta usar (respeita modo paralelo A/B).
+            function resolveShortFormBank() {
+                if (!TEST_CONFIG.parallelMode) return TEST_CONFIG.shortForm;
+                // Modo paralelo: alterna A↔B por aplicação, persistido na aba (sessionStorage).
+                let n = 0;
+                try { n = parseInt(sessionStorage.getItem('jlot_short_run_count') || '0', 10) || 0; } catch (e) {}
+                try { sessionStorage.setItem('jlot_short_run_count', String(n + 1)); } catch (e) {}
+                return (n % 2 === 0) ? 'SHORT_A' : 'SHORT_B';
+            }
+
+            // ----------------------------------------------------------------
+            // REFERÊNCIA HISTÓRICA — DESATIVADA (Fase 2/3)
+            // A tabela de Qualls et al. (2000) aplicava-se aos itens OFICIAIS da forma
+            // curta de Benton, que NÃO estão presentes neste banco customizado.
+            // Portanto, estas normas NÃO são válidas para LONG_30/SHORT_A/SHORT_B e
+            // permanecem aqui apenas como referência. Veja NORMS (Fase 3), onde esta
+            // tabela é migrada com a flag applicable=false.
+            //
+            // const NORMATIVE_DATA_SHORT_FORM = {
+            //   // [Percentil (% cumulativa), Interpretação] — Qualls et al. (2000), Arch Clin Neuropsychol.
+            //   0: ['<1','Déficit Severo'], 1: ['<1','Déficit Severo'], 2: ['<1','Déficit Severo'],
+            //   3: ['<1','Déficit Severo'], 4: ['<1','Déficit Severo'], 5: ['<1','Déficit Severo'],
+            //   6: ['11','Déficit Moderado'], 7: ['22','Déficit Moderado'], 8: ['~30','Déficit Leve'],
+            //   9: ['~35','Déficit Leve'], 10: ['~42','Limítrofe'], 11: ['~57','Normal'],
+            //   12: ['~72','Normal'], 13: ['~91','Normal'], 14: ['~98','Normal'], 15: ['>99','Normal'], 16: ['>99','Normal']
+            // };
+
             // Estado do Teste
             let state = {
                 phase: 'instructions', // instructions, info, practice, selection, test, results
                 participantGender: null, totalItems: 0, currentItem: 0, score: 0,
                 currentTargets: [], selectedResponses: [], startTime: 0,
-                resultsData: [], lastTrialTargets: [] 
+                resultsData: [],
+                items: [],            // itens (com d) da fase atual, na ordem do banco
+                form: null,           // 'PRACTICE_5' | 'SHORT_A' | 'SHORT_B' | 'LONG_30'
+                currentItemData: null // item atual { id, pair, d }
             };
             
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -256,24 +340,12 @@
                 oscillator.stop(audioContext.currentTime + 0.2);
             }
             
-            function shuffleArray(array) {
-                for (let i = array.length - 1; i > 0; i--) {
-                    const j = Math.floor(Math.random() * (i + 1));
-                    [array[i], array[j]] = [array[j], array[i]];
-                }
-                return array;
-            }
-
-            function generateTargets() {
-                // Fase 1: alvos aleatórios (pares de ÍNDICES 1..11). A partir da Fase 2,
-                // o fluxo de TESTE usa bancos fixos; esta função serve só de fallback/prática.
-                let targets;
-                do {
-                    const shuffled = shuffleArray([...ALL_INDICES]);
-                    targets = [shuffled[0], shuffled[1]].sort((a, b) => a - b);
-                } while (targets[0] === state.lastTrialTargets[0] && targets[1] === state.lastTrialTargets[1]);
-                state.lastTrialTargets = targets;
-                state.currentTargets = targets; // array de índices
+            // Carrega o item atual do banco fixo da fase (Fase 2). Sem aleatoriedade:
+            // os itens são apresentados sempre na MESMA ordem definida no array.
+            function loadCurrentItem() {
+                const item = state.items[state.currentItem - 1];
+                state.currentItemData = item;          // { id, pair, d }
+                state.currentTargets = [...item.pair].sort((a, b) => a - b); // array de índices
             }
 
             function createStimulusLines() {
@@ -417,6 +489,8 @@
                     const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
                     state.resultsData.push({
                         trial: state.currentItem,
+                        itemId: state.currentItemData ? state.currentItemData.id : null,
+                        d: state.currentItemData ? state.currentItemData.d : null, // dificuldade heurística
                         targetIndices: sortedTargets.join('|'),
                         selectedIndices: sortedSelected.join('|'),
                         targetAngles: sortedTargets.map(indexToAngle).join('|'),
@@ -437,7 +511,7 @@
                 state.selectedResponses = [];
                 feedbackMessage.textContent = '';
                 updateProgress();
-                generateTargets();
+                loadCurrentItem();
                 createStimulusLines();
                 createResponseLines();
                 state.startTime = new Date();
@@ -448,9 +522,12 @@
                 progressIndicator.textContent = `${phaseText}: ${state.currentItem} / ${state.totalItems}`;
             }
             
-            function startPhase(phase, totalItems) {
+            function startPhase(phase, items, form) {
                 state.phase = phase;
-                state.totalItems = totalItems;
+                // Anexa a dificuldade heurística 'd' a cada item; preserva a ordem do banco.
+                state.items = items.map(it => ({ ...it, d: angularDifficulty(it.pair) }));
+                state.form = form;
+                state.totalItems = state.items.length;
                 state.currentItem = 0;
                 state.score = 0;
                 state.resultsData = [];
@@ -460,7 +537,7 @@
                 testSelectionScreen.style.display = 'none';
                 resultsScreen.style.display = 'none';
                 testArea.style.display = 'block';
-                
+
                 nextTrial();
             }
             
@@ -474,45 +551,35 @@
                 }
             }
             
-            function getNormativeInfo(score) {
-                if (state.totalItems === SHORT_TEST_ITEMS && NORMATIVE_DATA_SHORT_FORM[score]) {
-                    return NORMATIVE_DATA_SHORT_FORM[score];
-                }
-                return ['N/A', 'Dados normativos não disponíveis para esta versão.'];
-            }
+            // INTERIM (Fase 2): este banco é CUSTOMIZADO; normas publicadas (Qualls etc.)
+            // NÃO se aplicam. Não exibimos percentil numérico. A Fase 3 substitui isto
+            // por computeResult({ rawScore, form, demographics }) com o objeto NORMS.
+            const PENDING_NORM_SOURCE = 'Normatização local pendente (banco customizado)';
 
             function displayResults() {
-                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
-                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
                 const accuracy = state.totalItems > 0 ? ((state.score / state.totalItems) * 100).toFixed(2) : 0;
-                
+
                 let summaryHTML = `<p><strong>Pontuação Bruta:</strong> ${state.score} de ${state.totalItems} acertos (${accuracy}%).</p>`;
-                if (state.totalItems === SHORT_TEST_ITEMS) {
-                    if (state.participantGender === 'Feminino') {
-                        summaryHTML += `<p><strong>Ajuste de Gênero:</strong> +1 ponto.</p>
-                                        <p><strong>Pontuação Ajustada Final:</strong> ${adjustedScore}</p>`;
-                    }
-                    summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil Estimado:</strong> ${percentile}</p>
-                                    <p><strong>Interpretação Normativa:</strong> <span class="font-bold">${interpretation}</span></p>`;
-                    normativeSource.textContent = 'Fonte das Normas (Forma Curta): Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton judgment of line orientation test. Archives of Clinical Neuropsychology, 15(2), 159-163.';
-                } else {
-                    normativeSource.textContent = '';
-                }
+                summaryHTML += `<p><strong>Forma aplicada:</strong> ${state.form}</p>`;
+                summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil:</strong> N/A — normas locais pendentes</p>
+                                <p><strong>Interpretação Normativa:</strong> <span class="font-bold">N/A</span></p>`;
                 scoreSummary.innerHTML = summaryHTML;
+                normativeSource.textContent = 'Itens deste banco são originais/customizados; normas publicadas (Qualls et al., 2000) NÃO se aplicam. A interpretação por percentil será reativada com normas locais coletadas com ESTE banco. ' + PENDING_NORM_SOURCE + '.';
             }
 
             function getFullResultsObject() {
-                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
-                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
                 return {
                     summary: {
                         date: new Date().toISOString(),
                         participantGender: state.participantGender,
+                        form: state.form,
                         testVersion: `${state.totalItems} itens`,
                         rawScore: state.score,
                         totalItems: state.totalItems,
                         accuracy: (state.score / state.totalItems * 100).toFixed(2) + '%',
-                        ...(state.totalItems === SHORT_TEST_ITEMS && { adjustedScore, percentile, interpretation })
+                        percentile: null,            // // TODO normas locais pendentes para o banco customizado
+                        band: null,
+                        normSource: PENDING_NORM_SOURCE
                     },
                     trials: state.resultsData
                 };
@@ -525,10 +592,10 @@
                     csvContent += `${key},${value}\n`;
                 });
                 csvContent += "\n";
-                const headers = "Trial,TargetIndices,SelectedIndices,TargetAngles,SelectedAngles,IsCorrect,ErrorType,ReactionTime(s)\n";
+                const headers = "Trial,ItemId,Difficulty,TargetIndices,SelectedIndices,TargetAngles,SelectedAngles,IsCorrect,ErrorType,ReactionTime(s)\n";
                 csvContent += headers;
                 results.trials.forEach(res => {
-                    csvContent += `${res.trial},"${res.targetIndices}","${res.selectedIndices}","${res.targetAngles}","${res.selectedAngles}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
+                    csvContent += `${res.trial},${res.itemId},${res.d},"${res.targetIndices}","${res.selectedIndices}","${res.targetAngles}","${res.selectedAngles}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
                 });
                 const link = document.createElement("a");
                 link.setAttribute("href", encodeURI(csvContent));
@@ -561,12 +628,10 @@
                 doc.setFontSize(12);
                 doc.text("Resumo do Desempenho", 14, 56);
                 const summaryText = [
+                    `Forma aplicada: ${results.summary.form}`,
                     `Pontuação Bruta: ${results.summary.rawScore}/${results.summary.totalItems} (${results.summary.accuracy})`,
-                    ...(results.summary.adjustedScore ? [
-                        `Pontuação Ajustada: ${results.summary.adjustedScore}`,
-                        `Percentil Estimado: ${results.summary.percentile}`,
-                        `Interpretação: ${results.summary.interpretation}`
-                    ] : [])
+                    `Percentil: ${results.summary.percentile == null ? 'N/A — normas locais pendentes' : results.summary.percentile}`,
+                    `Fonte das normas: ${results.summary.normSource}`
                 ];
                 doc.setFontSize(10);
                 doc.text(summaryText, 14, 62);
@@ -576,7 +641,7 @@
                     const selectedIndexes = res.selectedIndices.split('|').join(' e ');
                     const resultDetail = res.isCorrect ? selectedIndexes : `Sel: ${selectedIndexes} (Alvo: ${targetIndexes})`;
                     return [
-                        res.trial,
+                        res.itemId || res.trial,
                         targetIndexes,
                         resultDetail,
                         res.isCorrect ? 'Correto' : 'Incorreto',
@@ -603,13 +668,18 @@
                 if (selectedGender) {
                     state.participantGender = selectedGender.value;
                     genderError.textContent = '';
-                    startPhase('practice', PRACTICE_TRIALS);
+                    // Prática: banco fixo PRACTICE_5 (separado; não usa normas).
+                    startPhase('practice', ITEM_BANKS.PRACTICE_5, 'PRACTICE_5');
                 } else {
                     genderError.textContent = 'Por favor, selecione uma opção.';
                 }
             });
-            startShortTestBtn.addEventListener('click', () => startPhase('test', SHORT_TEST_ITEMS));
-            startLongTestBtn.addEventListener('click', () => startPhase('test', LONG_TEST_ITEMS));
+            startShortTestBtn.addEventListener('click', () => {
+                // Versão curta (15): SHORT_A por padrão; SHORT_B/alternância A↔B via TEST_CONFIG.
+                const bank = resolveShortFormBank();
+                startPhase('test', ITEM_BANKS[bank], bank);
+            });
+            startLongTestBtn.addEventListener('click', () => startPhase('test', ITEM_BANKS.LONG_30, 'LONG_30'));
             exportPdfBtn.addEventListener('click', exportToPdf);
             exportJsonBtn.addEventListener('click', exportToJson);
             exportCsvBtn.addEventListener('click', exportToCsv);
