@@ -174,8 +174,44 @@
         </div>
     </div>
 
+    <!-- ================================================================
+         SCHEMA DO OBJETO DE RESULTADOS (Fase 5) — integração com a plataforma-hospedeira
+         ================================================================
+         Ao concluir o teste, o MESMO objeto é usado em PDF, JSON, CSV e nos hooks
+         de integração (window.JLOT_onComplete(results) e window.parent.postMessage).
+
+         postMessage payload: { type: 'JLOT_COMPLETE', payload: <results> }
+
+         results = {
+           app: { name, version, commit },        // commit pode ser null (// TODO injetar no build)
+           summary: {
+             date,                 // ISO timestamp de geração do relatório
+             participantGender,    // fallback standalone (pode ser null)
+             demographics: { sex, ageYears, educationYears },  // recebidas DO HOST (qualquer um null)
+             form,                 // 'SHORT_A' | 'SHORT_B' | 'LONG_30'
+             testVersion,          // ex.: "15 itens"
+             rawScore, adjustedScore, totalItems, accuracy,
+             percentile,           // number|null (null quando sem norma -> "N/A")
+             band,                 // 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null
+             normSource, normsVersion, appliedAdjustments
+           },
+           trials: [ {
+             trial, itemId, baseId, mirrored, d, angularSeparationDeg, b,
+             targetIndices, selectedIndices, targetAngles, selectedAngles,
+             perLine: [ { index, hit } ],
+             isCorrect, errorType, reactionTime, timestamp   // timestamp ISO por item
+           } ]
+         }
+    ============================================================= -->
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            // Informações do app (versão/commit) para os metadados do relatório.
+            const APP_INFO = {
+                name: 'JLOT',
+                version: '1.0.0',
+                commit: null // // TODO injetar o hash do commit no build/deploy
+            };
+
             // Elementos da UI
             const instructionsScreen = document.getElementById('instructionsScreen');
             const participantInfoScreen = document.getElementById('participantInfoScreen');
@@ -665,7 +701,8 @@
                         targetAngles: sortedTargets.map(indexToAngle).join('|'),
                         selectedAngles: sortedSelected.map(indexToAngle).join('|'),
                         perLine,
-                        isCorrect, errorType, reactionTime: reactionTime.toFixed(3)
+                        isCorrect, errorType, reactionTime: reactionTime.toFixed(3),
+                        timestamp: new Date().toISOString()
                     });
                 }
 
@@ -685,6 +722,7 @@
                 createStimulusLines();
                 createResponseLines();
                 state.startTime = new Date();
+                saveSession(); // snapshot do item atual (sem dados pessoais) p/ recuperação acidental
             }
             
             function updateProgress() {
@@ -724,9 +762,82 @@
                 if (state.phase === 'practice') {
                     testSelectionScreen.style.display = 'block';
                 } else if (state.phase === 'test') {
+                    clearSession(); // teste concluído: nada a recuperar
                     displayResults();
                     resultsScreen.style.display = 'block';
+                    // Hook de integração: mesmo payload do PDF/JSON/CSV.
+                    emitResults(getFullResultsObject());
                 }
+            }
+
+            // ----------------------------------------------------------------
+            // RECUPERAÇÃO DE SESSÃO (Fase 5) — apenas reabertura ACIDENTAL.
+            // NÃO persiste dados pessoais: a demografia fica de fora (o host cuida disso).
+            // ----------------------------------------------------------------
+            const SESSION_KEY = 'jlot_inprogress_session';
+            function saveSession() {
+                if (state.phase !== 'test') return;
+                try {
+                    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+                        phase: 'test', form: state.form, items: state.items,
+                        currentItem: state.currentItem, score: state.score,
+                        resultsData: state.resultsData, savedAt: new Date().toISOString()
+                    }));
+                } catch (e) { /* sessionStorage indisponível */ }
+            }
+            function clearSession() {
+                try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+            }
+            function loadSavedSession() {
+                try {
+                    const raw = sessionStorage.getItem(SESSION_KEY);
+                    if (!raw) return null;
+                    const s = JSON.parse(raw);
+                    if (s && s.phase === 'test' && Array.isArray(s.items) && s.items.length > 0
+                        && typeof s.currentItem === 'number' && s.currentItem >= 1 && s.currentItem <= s.items.length) {
+                        return s;
+                    }
+                } catch (e) {}
+                return null;
+            }
+            function resumeSession(saved) {
+                state.phase = 'test';
+                state.form = saved.form;
+                state.items = saved.items;
+                state.totalItems = saved.items.length;
+                state.score = saved.score;
+                state.resultsData = saved.resultsData;
+                state.currentItem = saved.currentItem - 1; // nextTrial re-incrementa e re-exibe o item
+                state.selectedResponses = [];
+                instructionsScreen.style.display = 'none';
+                participantInfoScreen.style.display = 'none';
+                testSelectionScreen.style.display = 'none';
+                resultsScreen.style.display = 'none';
+                testArea.style.display = 'block';
+                nextTrial();
+            }
+            function offerResume() {
+                const saved = loadSavedSession();
+                if (!saved) return;
+                const banner = document.createElement('div');
+                banner.className = 'mb-4 p-4 rounded-lg bg-yellow-50 border border-yellow-300 text-yellow-900 flex flex-col sm:flex-row items-center justify-between gap-3';
+                const msg = document.createElement('span');
+                msg.textContent = `Há um teste em andamento (forma ${saved.form}, item ${saved.currentItem} de ${saved.items.length}). Retomar de onde parou? (a demografia não é armazenada; reinforme se necessário)`;
+                const btns = document.createElement('div');
+                btns.className = 'flex gap-2 flex-shrink-0';
+                const resumeBtn = document.createElement('button');
+                resumeBtn.textContent = 'Retomar';
+                resumeBtn.className = 'bg-yellow-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-yellow-700';
+                const discardBtn = document.createElement('button');
+                discardBtn.textContent = 'Descartar';
+                discardBtn.className = 'bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-400';
+                resumeBtn.addEventListener('click', () => { banner.remove(); resumeSession(saved); });
+                discardBtn.addEventListener('click', () => { clearSession(); banner.remove(); });
+                btns.appendChild(resumeBtn);
+                btns.appendChild(discardBtn);
+                banner.appendChild(msg);
+                banner.appendChild(btns);
+                instructionsScreen.insertBefore(banner, instructionsScreen.firstChild);
             }
             
             // Banda -> rótulo legível (apenas apresentação; o dado bruto é band).
@@ -762,9 +873,11 @@
                 normativeSource.textContent = sourceText;
             }
 
+            // FONTE ÚNICA dos resultados — usada de forma idêntica em PDF, JSON, CSV e hooks.
             function getFullResultsObject() {
                 const r = buildNormativeResult();
                 return {
+                    app: { name: APP_INFO.name, version: APP_INFO.version, commit: APP_INFO.commit },
                     summary: {
                         date: new Date().toISOString(),
                         participantGender: state.participantGender, // back-compat (fallback standalone)
@@ -785,21 +898,54 @@
                 };
             }
 
+            // Ordem canônica de colunas por tentativa (mesma usada em CSV; espelha o schema JSON).
+            const TRIAL_COLUMNS = [
+                'trial', 'itemId', 'baseId', 'mirrored', 'd', 'angularSeparationDeg', 'b',
+                'targetIndices', 'selectedIndices', 'targetAngles', 'selectedAngles',
+                'perLine', 'isCorrect', 'errorType', 'reactionTime', 'timestamp'
+            ];
+            function serializeTrialValue(key, res) {
+                if (key === 'perLine') return (res.perLine || []).map(p => `${p.index}:${p.hit ? 1 : 0}`).join(' ');
+                const v = res[key];
+                return v == null ? '' : v;
+            }
+
+            // Emite os resultados para a plataforma-hospedeira (callback + postMessage), mesmo payload.
+            function emitResults(results) {
+                try { if (typeof window.JLOT_onComplete === 'function') window.JLOT_onComplete(results); } catch (e) { /* host opcional */ }
+                try {
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ type: 'JLOT_COMPLETE', payload: results }, '*');
+                    } else {
+                        window.postMessage({ type: 'JLOT_COMPLETE', payload: results }, '*');
+                    }
+                } catch (e) { /* contexto sem parent */ }
+            }
+
             function exportToCsv() {
                 const results = getFullResultsObject();
-                let csvContent = "data:text/csv;charset=utf-8,";
+                const csvEscape = v => {
+                    const s = String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                };
+                let csv = '';
+                // Bloco de resumo (mesmos campos do JSON/hook).
+                csv += 'app_name,' + csvEscape(results.app.name) + '\n';
+                csv += 'app_version,' + csvEscape(results.app.version) + '\n';
+                csv += 'app_commit,' + csvEscape(results.app.commit) + '\n';
                 Object.entries(results.summary).forEach(([key, value]) => {
-                    csvContent += `${key},${value}\n`;
+                    const v = (value !== null && typeof value === 'object') ? JSON.stringify(value) : value;
+                    csv += `${key},${csvEscape(v)}\n`;
                 });
-                csvContent += "\n";
-                const headers = "Trial,ItemId,Difficulty,TargetIndices,SelectedIndices,TargetAngles,SelectedAngles,IsCorrect,ErrorType,ReactionTime(s)\n";
-                csvContent += headers;
+                csv += '\n';
+                // Tabela de tentativas (ordem canônica TRIAL_COLUMNS).
+                csv += TRIAL_COLUMNS.join(',') + '\n';
                 results.trials.forEach(res => {
-                    csvContent += `${res.trial},${res.itemId},${res.d},"${res.targetIndices}","${res.selectedIndices}","${res.targetAngles}","${res.selectedAngles}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
+                    csv += TRIAL_COLUMNS.map(k => csvEscape(serializeTrialValue(k, res))).join(',') + '\n';
                 });
-                const link = document.createElement("a");
-                link.setAttribute("href", encodeURI(csvContent));
-                link.setAttribute("download", `jlot_results_${new Date().toISOString().slice(0,10)}.csv`);
+                const link = document.createElement('a');
+                link.setAttribute('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv));
+                link.setAttribute('download', `jlot_results_${new Date().toISOString().slice(0,10)}.csv`);
                 link.click();
             }
 
@@ -820,13 +966,21 @@
                 doc.setFontSize(18);
                 doc.text("Relatório - Teste JLOT", 14, 22);
 
+                const demo = results.summary.demographics || {};
+                const demoText = [
+                    demo.sex != null ? `sexo: ${demo.sex}` : null,
+                    demo.ageYears != null ? `idade: ${demo.ageYears}` : null,
+                    demo.educationYears != null ? `escolaridade: ${demo.educationYears} anos` : null
+                ].filter(Boolean).join(' | ') || 'não informada';
+
                 doc.setFontSize(11);
                 doc.text(`Data: ${new Date().toLocaleDateString('pt-BR')}`, 14, 32);
-                doc.text(`Gênero do Participante: ${results.summary.participantGender}`, 14, 38);
-                doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 44);
+                doc.text(`Aplicativo: ${results.app.name} v${results.app.version}${results.app.commit ? ' (' + results.app.commit + ')' : ''}`, 14, 38);
+                doc.text(`Demografia: ${demoText}`, 14, 44);
+                doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 50);
 
                 doc.setFontSize(12);
-                doc.text("Resumo do Desempenho", 14, 56);
+                doc.text("Resumo do Desempenho", 14, 62);
                 const summaryText = [
                     `Forma aplicada: ${results.summary.form}`,
                     `Pontuação Bruta: ${results.summary.rawScore}/${results.summary.totalItems} (${results.summary.accuracy})`,
@@ -834,7 +988,7 @@
                     `Fonte das normas: ${results.summary.normSource}`
                 ];
                 doc.setFontSize(10);
-                doc.text(summaryText, 14, 62);
+                doc.text(summaryText, 14, 70);
 
                 const tableData = results.trials.map(res => {
                     const targetIndexes = res.targetIndices.split('|').join(' e ');
@@ -853,7 +1007,7 @@
                 doc.autoTable({
                     head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tipo de Erro', 'Tempo (s)']],
                     body: tableData,
-                    startY: 80,
+                    startY: 94,
                     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
                     alternateRowStyles: { fillColor: [245, 245, 245] },
                 });
@@ -886,11 +1040,8 @@
             exportJsonBtn.addEventListener('click', exportToJson);
             exportCsvBtn.addEventListener('click', exportToCsv);
 
-            // Re-bind functions to the global scope if needed for inline event handlers, though it's better to avoid them
-            // Example of what not to do: window.startPhase = startPhase;
-            // The current setup with addEventListener is correct and doesn't need this.
-            
-            // Initial setup calls if any. Currently none needed.
+            // Oferece retomar um teste interrompido por reabertura acidental (sem dados pessoais).
+            offerResume();
         });
     </script>
 </body>
