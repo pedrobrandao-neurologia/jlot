@@ -16,7 +16,9 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 * Expor um **motor de pontuação parametrizado por demografia** (idade, escolaridade, sexo recebidos *de fora*), com **ganchos de integração** (callback/postMessage) para a plataforma-hospedeira.
 * Facilitar a **exportação de resultados** (PDF, JSON, CSV) — todos refletindo o mesmo objeto.
 
-> ⚠️ **Importante (validade psicométrica):** o banco de itens deste app é **ORIGINAL/customizado** — **não** corresponde aos itens proprietários de Benton/Qualls/Woodard. Por isso, **normas publicadas (ex.: Qualls et al., 2000) NÃO se aplicam** e **não** são exibidos percentis numéricos. A interpretação por percentil só deve ser reativada com **normas locais** coletadas com *este* banco específico.
+> ⚠️ **Importante (validade psicométrica):** o banco de itens deste app é **ORIGINAL/customizado** — **não** corresponde aos itens proprietários de Benton/Qualls/Woodard.
+>
+> 🧪 **Versão de coleta (Nexo Cognitivo):** nesta versão a **camada normativa está desligada** (`NORMS.interpretationEnabled = false`). O app **apenas mede e exporta dados brutos** — **não** exibe nem exporta **percentil, faixa ou interpretação clínica** (saem sempre `null`). A plataforma **Nexo Cognitivo** coletará uma ampla amostra brasileira e gerará as **normas locais** depois; para ativá-las, basta preencher as tabelas em `NORMS` e ligar o *gate* — sem refatorar.
 
 ---
 
@@ -26,7 +28,7 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 2. **Informações do Participante:** seleção de gênero — apenas **fallback** para uso *standalone*; em produção a demografia é recebida do host.
 3. **Prática:** 5 itens fixos (`PRACTICE_5`) com feedback (visual + ícone/texto e sonoro).
 4. **Teste Real:** versão curta (15 itens: `SHORT_A`/`SHORT_B`) ou longa (30 itens: `LONG_30`), em ordem fixa.
-5. **Resultados:** pontuação bruta, acurácia e dados por item; percentil/interpretação ficam como **N/A** enquanto não houver normas locais para este banco.
+5. **Resultados:** pontuação bruta, acurácia e **tempo médio de resposta**, mais dados completos por item. **Sem percentil/faixa/interpretação** nesta versão.
 
 ---
 
@@ -41,17 +43,19 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 
 ## 📊 Dados Normativos
 
-* O motor normativo está centralizado em um objeto **`NORMS`** versionado, com `source` por tabela.
-* Para os bancos atuais (customizados), **nenhum percentil numérico é exibido**: os resultados mostram `percentile: null`, `band: null` e `normSource: "Normatização local pendente (banco customizado)"`.
-* A tabela histórica de **Qualls et al. (2000)** permanece no código apenas como **referência desativada** (`applicable: false`), pois se aplicava aos itens *oficiais* da forma curta de Benton, ausentes aqui.
-* O ajuste **“+1 para mulheres”** (originário das normas da forma *completa* de Benton) é **configurável por norma** (`femalePlusOne.enabled`) e fica **desligado por padrão** — não é aplicado automaticamente.
-* Há **ganchos** (`// TODO` + `null`) para futuros ajustes por **idade** (modelo MOANS) e **escolaridade/sexo** (modelo NEURONORMA), sem valores inventados.
+* **Camada normativa DESLIGADA nesta versão** (`NORMS.interpretationEnabled = false`): `computeResult` retorna **sempre** `percentile: null`, `band: null`, `adjustedScore = rawScore` e `normSource: "Normas locais pendentes (Nexo Cognitivo)"`. Nada de percentil/faixa/interpretação na tela, no PDF, no CSV ou no JSON.
+* O motor normativo está centralizado em um objeto **`NORMS`** versionado, com `source` por tabela, **pronto para receber coeficientes** — ativar no futuro é apenas preencher `forms[...].table`, marcar `applicable: true` e `interpretationEnabled: true`, **sem refatorar**.
+* A tabela histórica de **Qualls et al. (2000)** permanece apenas como **referência desativada** (`applicable: false`) — aplicava-se aos itens *oficiais* de Benton, ausentes aqui.
+* Ajuste **“+1 mulheres”**: `femalePlusOne.enabled = false` **permanentemente** nesta versão (o efeito de sexo será estimado empiricamente na normatização local).
+* Ganchos `null` para ajustes por **idade**, **escolaridade** e **sexo** — virão das normas locais da plataforma. Parâmetro **TRI `b`** por item também `null` (estimado com N grande).
 
 ### Integração com a plataforma-hospedeira
 
 * Configuração opcional via `window.JLOT_CONFIG = { demographics: { sex, ageYears, educationYears }, shortForm, parallelMode, flags }`.
 * Ao concluir, o app emite o objeto de resultados por **`window.JLOT_onComplete(results)`** e **`window.parent.postMessage({ type: 'JLOT_COMPLETE', payload: results })`** — mesmo conteúdo do PDF/JSON/CSV. O schema completo está documentado no topo do `index.html`.
+* Cada tentativa exporta a matéria-prima da normatização: `itemId`, alvo/resposta (índices e ângulos), `isCorrect`, `errorType`, `d`, `angularSeparationDeg`, `b`, `perLine`, `reactionTime`, `timestamp`.
 * **Modo pesquisa** (flags desligadas por padrão): correção de assimetria “balanceada” (item + espelho), formas paralelas A/B (reteste) e registro de dificuldade/separação angular por item.
+* **Versão/commit:** `app.commit` usa o placeholder `__COMMIT__`, substituído pelo hash curto do commit no deploy via GitHub Action (`.github/workflows/deploy.yml`).
 
 ---
 

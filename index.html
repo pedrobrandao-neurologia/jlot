@@ -229,8 +229,12 @@
 
          postMessage payload: { type: 'JLOT_COMPLETE', payload: <results> }
 
+         ⚠️ NESTA VERSÃO a camada normativa está DESLIGADA: percentile e band saem SEMPRE null
+         e adjustedScore = rawScore. O app só MEDE e EXPORTA dados brutos; as normas locais serão
+         geradas depois pela plataforma Nexo Cognitivo (basta inserir coeficientes em NORMS).
+
          results = {
-           app: { name, version, commit },        // commit pode ser null (// TODO injetar no build)
+           app: { name, version, commit },        // commit = '__COMMIT__' até ser injetado no deploy
            summary: {
              date,                 // ISO timestamp de geração do relatório
              participantGender,    // fallback standalone (pode ser null)
@@ -238,9 +242,11 @@
              form,                 // 'SHORT_A' | 'SHORT_B' | 'LONG_30'
              testVersion,          // ex.: "15 itens"
              rawScore, adjustedScore, totalItems, accuracy,
-             percentile,           // number|null (null quando sem norma -> "N/A")
-             band,                 // 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null
-             normSource, normsVersion, appliedAdjustments
+             meanReactionTime,     // s (média) — métrica bruta
+             percentile,           // SEMPRE null nesta versão (sem norma)
+             band,                 // SEMPRE null nesta versão
+             normSource,           // 'Normas locais pendentes (Nexo Cognitivo)'
+             normsVersion, interpretationEnabled /* false */, appliedAdjustments /* [] */
            },
            trials: [ {
              trial, itemId, baseId, mirrored, d, angularSeparationDeg, b,
@@ -256,7 +262,9 @@
             const APP_INFO = {
                 name: 'JLOT',
                 version: '1.0.0',
-                commit: null // // TODO injetar o hash do commit no build/deploy
+                // Placeholder substituído pelo hash curto do commit no deploy (GitHub Action).
+                // Ver .github/workflows/deploy.yml. Em uso local (file://) permanece '__COMMIT__'.
+                commit: '__COMMIT__'
             };
 
             // Elementos da UI
@@ -418,33 +426,41 @@
             // Estrutura numérica de saída por escore:
             //   { percentile: number|null, band: 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null,
             //     ciLow?: number, ciHigh?: number }
-            // Princípio: NUNCA exibir percentil numérico sem fonte. Ausência -> percentile:null + band:null.
+            //
+            // ⚠️ NESTA VERSÃO A CAMADA NORMATIVA ESTÁ DESLIGADA (interpretationEnabled:false).
+            // O app apenas MEDE e EXPORTA dados brutos. A plataforma Nexo Cognitivo coletará uma
+            // ampla amostra brasileira e gerará as normas locais depois. Enquanto isso,
+            // computeResult retorna SEMPRE percentile:null e band:null.
+            // Para ativar no futuro (sem refatorar): preencher as tabelas, applicable:true e
+            // interpretationEnabled:true. A estrutura abaixo já está pronta para receber coeficientes.
             // ================================================================
             const NORMS = {
                 version: '1.0.0',
+                // Gate global da interpretação normativa de SAÍDA. Mantido FALSE nesta versão.
+                interpretationEnabled: false,
 
                 // Normas por FORMA. O banco atual é CUSTOMIZADO -> sem normas válidas (applicable:false).
-                // Quando o usuário coletar normas locais com ESTE banco, preencher table e applicable:true.
+                // Normatização local pendente — será gerada pela plataforma Nexo Cognitivo a partir
+                // de amostra brasileira. Para ativar: preencher table e applicable:true.
                 forms: {
-                    // // TODO normas locais (banco customizado) — preencher table: { rawScore: {percentile, band, ciLow?, ciHigh?} }
                     LONG_30: {
                         applicable: false,
-                        source: 'Normatização local pendente (banco customizado)',
-                        // Ajuste +1 para mulheres: vem das normas da forma COMPLETA de Benton.
-                        // NÃO há fonte que o valide para este banco -> desligado por padrão (configurável).
-                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO Benton forma completa; não validado p/ este banco' } },
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        // Efeito de sexo será estimado empiricamente na normatização local; não aplicar
+                        // ajuste fixo. O "+1 mulheres" da forma COMPLETA de Benton fica permanentemente off.
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
                         table: null
                     },
                     SHORT_A: {
                         applicable: false,
-                        source: 'Normatização local pendente (banco customizado)',
-                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO não validado p/ este banco' } },
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
                         table: null
                     },
                     SHORT_B: {
                         applicable: false,
-                        source: 'Normatização local pendente (banco customizado)',
-                        adjustments: { femalePlusOne: { enabled: false, source: '// TODO não validado p/ este banco' } },
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
                         table: null
                     }
                 },
@@ -452,47 +468,52 @@
                 // REFERÊNCIA HISTÓRICA — DESATIVADA. Aplicava-se aos itens OFICIAIS da forma curta
                 // de Benton (AUSENTES neste app). Migrada aqui apenas para documentação (applicable:false).
                 // NOTA: a tabela original de Qualls possui inconsistências; valores "% cumulativa" não
-                // são percentis pontuais limpos. Entradas duvidosas (~, <, >) -> percentile:null + // TODO.
+                // são percentis pontuais limpos. Entradas duvidosas (~, <, >) -> percentile:null (referência histórica desativada).
                 historical: {
                     QUALLS_2000_SHORT_OFFICIAL: {
                         applicable: false,
                         appliesTo: 'Itens OFICIAIS da forma curta de Benton (não presentes neste banco)',
                         source: 'Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton Judgment of Line Orientation Test. Archives of Clinical Neuropsychology, 15(2), 159-163.',
-                        adjustments: { femalePlusOne: { enabled: false, source: 'Benton forma completa; // TODO confirmar validade p/ forma curta' } },
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Benton forma completa; referência histórica desativada' } },
                         // rawScore -> { percentile, band }. Só 6 e 7 tinham % cumulativa "limpa".
                         table: {
-                            0:  { percentile: null, band: 'severo' },   // // TODO original '<1'
-                            1:  { percentile: null, band: 'severo' },   // // TODO original '<1'
-                            2:  { percentile: null, band: 'severo' },   // // TODO original '<1'
-                            3:  { percentile: null, band: 'severo' },   // // TODO original '<1'
-                            4:  { percentile: null, band: 'severo' },   // // TODO original '<1'
-                            5:  { percentile: null, band: 'severo' },   // // TODO original '<1'
+                            0:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            1:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            2:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            3:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            4:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            5:  { percentile: null, band: 'severo' },   // orig. '<1'
                             6:  { percentile: 11,   band: 'moderado' },
                             7:  { percentile: 22,   band: 'moderado' },
-                            8:  { percentile: null, band: 'leve' },     // // TODO original '~30' (inconsistente)
-                            9:  { percentile: null, band: 'leve' },     // // TODO original '~35' (inconsistente)
-                            10: { percentile: null, band: 'limitrofe' },// // TODO original '~42' (inconsistente)
-                            11: { percentile: null, band: 'normal' },   // // TODO original '~57' (inconsistente)
-                            12: { percentile: null, band: 'normal' },   // // TODO original '~72' (inconsistente)
-                            13: { percentile: null, band: 'normal' },   // // TODO original '~91' (inconsistente)
-                            14: { percentile: null, band: 'normal' },   // // TODO original '~98' (inconsistente)
-                            15: { percentile: null, band: 'normal' },   // // TODO original '>99'
-                            16: { percentile: null, band: 'normal' }    // // TODO original '>99'
+                            8:  { percentile: null, band: 'leve' },     // orig. '~30' (inconsistente)
+                            9:  { percentile: null, band: 'leve' },     // orig. '~35' (inconsistente)
+                            10: { percentile: null, band: 'limitrofe' },// orig. '~42' (inconsistente)
+                            11: { percentile: null, band: 'normal' },   // orig. '~57' (inconsistente)
+                            12: { percentile: null, band: 'normal' },   // orig. '~72' (inconsistente)
+                            13: { percentile: null, band: 'normal' },   // orig. '~91' (inconsistente)
+                            14: { percentile: null, band: 'normal' },   // orig. '~98' (inconsistente)
+                            15: { percentile: null, band: 'normal' },   // orig. '>99'
+                            16: { percentile: null, band: 'normal' }    // orig. '>99'
                         }
                     }
                 },
 
-                // GANCHOS para ajustes demográficos (sem valores inventados).
+                // GANCHOS para ajustes demográficos. Ajustes demográficos (idade/escolaridade/sexo)
+                // virão das normas locais da plataforma Nexo Cognitivo; sem valores inventados aqui.
                 demographicAdjustments: {
-                    age:       { source: null, table: null }, // // TODO MOANS (Steinberg et al., 2005): idade/QI
-                    education: { source: null, table: null }, // // TODO NEURONORMA (Calvo et al., 2012): escolaridade
-                    sex:       { source: null, table: null }  // // TODO NEURONORMA: sexo
+                    age:       { source: null, table: null }, // idade (modelo tipo MOANS) — pendente (Nexo Cognitivo)
+                    education: { source: null, table: null }, // escolaridade (modelo tipo NEURONORMA) — pendente (Nexo Cognitivo)
+                    sex:       { source: null, table: null }  // sexo — pendente (Nexo Cognitivo)
                 }
             };
 
             // Função PURA: interpreta um escore bruto recebendo a demografia DE FORA.
             // demographics = { sex, ageYears, educationYears } (qualquer um pode ser null).
             // Retorna { rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments }.
+            //
+            // NESTA VERSÃO retorna SEMPRE percentile:null e band:null (camada normativa desligada).
+            // O bloco abaixo (cálculo a partir das tabelas) fica pronto, mas só executa quando
+            // NORMS.interpretationEnabled === true E a forma tiver applicable:true + table preenchida.
             function computeResult({ rawScore, form, demographics }) {
                 const demo = demographics || {};
                 const sex = demo.sex != null ? demo.sex : null;
@@ -501,19 +522,18 @@
 
                 const formNorm = (NORMS.forms && NORMS.forms[form]) || null;
                 const appliedAdjustments = [];
-                let adjustedScore = rawScore;
+                let adjustedScore = rawScore; // = rawScore nesta versão (sem +1)
                 let percentile = null, band = null, ciLow, ciHigh;
-                let normSource = formNorm ? formNorm.source : 'Norma não definida para esta forma';
+                let normSource = formNorm ? formNorm.source : 'Normas locais pendentes (Nexo Cognitivo)';
 
-                if (formNorm && formNorm.applicable && formNorm.table) {
+                if (NORMS.interpretationEnabled && formNorm && formNorm.applicable && formNorm.table) {
                     // Ajuste +1 para mulheres: SÓ quando a norma o habilita E o sexo é informado.
                     const fpo = formNorm.adjustments && formNorm.adjustments.femalePlusOne;
                     if (fpo && fpo.enabled && sex === 'Feminino') {
                         adjustedScore = rawScore + 1;
                         appliedAdjustments.push({ type: 'femalePlusOne', delta: 1, source: fpo.source });
                     }
-                    // // TODO ajuste por idade (MOANS) — sem tabela => não aplicado.
-                    // // TODO ajuste por escolaridade/sexo (NEURONORMA) — sem tabela => não aplicado.
+                    // Ajustes por idade/escolaridade/sexo virão das normas locais (Nexo Cognitivo).
                     const entry = formNorm.table[adjustedScore] || null;
                     if (entry) {
                         percentile = entry.percentile != null ? entry.percentile : null;
@@ -522,7 +542,7 @@
                         if (entry.ciHigh != null) ciHigh = entry.ciHigh;
                     }
                 }
-                // Sem norma aplicável -> percentile:null, band:null (N/A); normSource explica o motivo.
+                // Camada desligada nesta versão -> percentile:null, band:null; normSource explica o motivo.
 
                 const result = {
                     rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments,
@@ -857,7 +877,7 @@
                         mirrored: item.mirrored === true,
                         d: item.d != null ? item.d : null,                       // dificuldade heurística (0..1)
                         angularSeparationDeg: item.angularSeparationDeg != null ? item.angularSeparationDeg : null,
-                        b: item.b != null ? item.b : null,                       // // TODO parâmetro IRT "b" (Calamia) — desconhecido p/ este banco
+                        b: item.b != null ? item.b : null,                       // parâmetro TRI "b" por item — será estimado na normatização local (N grande, Nexo Cognitivo)
                         targetIndices: sortedTargets.join('|'),
                         selectedIndices: sortedSelected.join('|'),
                         targetAngles: sortedTargets.map(indexToAngle).join('|'),
@@ -1005,37 +1025,29 @@
                 instructionsScreen.insertBefore(banner, instructionsScreen.firstChild);
             }
             
-            // Banda -> rótulo legível (apenas apresentação; o dado bruto é band).
-            const BAND_LABELS = {
-                severo: 'Déficit Severo', moderado: 'Déficit Moderado', leve: 'Déficit Leve',
-                limitrofe: 'Limítrofe', normal: 'Normal'
-            };
-
             // Constrói o resultado normativo a partir do estado atual + demografia recebida.
             function buildNormativeResult() {
                 return computeResult({ rawScore: state.score, form: state.form, demographics: state.demographics });
             }
 
+            // Tempo médio de resposta (s) a partir das tentativas registradas.
+            function meanReactionTime() {
+                const rts = state.resultsData.map(t => parseFloat(t.reactionTime)).filter(x => !isNaN(x));
+                return rts.length ? (rts.reduce((a, b) => a + b, 0) / rts.length).toFixed(2) : null;
+            }
+
+            // Tela de resultados — APENAS dados brutos (sem percentil/faixa/interpretação nesta versão).
             function displayResults() {
-                const r = buildNormativeResult();
                 const accuracy = state.totalItems > 0 ? ((state.score / state.totalItems) * 100).toFixed(2) : 0;
-                const percentileText = r.percentile == null ? 'N/A — normas locais pendentes' : `${r.percentile}`;
-                const bandText = r.band == null ? 'N/A' : (BAND_LABELS[r.band] || r.band);
+                const meanRt = meanReactionTime();
 
                 let summaryHTML = `<p><strong>Pontuação Bruta:</strong> ${state.score} de ${state.totalItems} acertos (${accuracy}%).</p>`;
                 summaryHTML += `<p><strong>Forma aplicada:</strong> ${state.form}</p>`;
-                if (r.adjustedScore !== r.rawScore) {
-                    summaryHTML += `<p><strong>Pontuação Ajustada:</strong> ${r.adjustedScore} (${r.appliedAdjustments.map(a => a.type).join(', ')})</p>`;
-                }
-                summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil:</strong> ${percentileText}</p>
-                                <p><strong>Interpretação Normativa:</strong> <span class="font-bold">${bandText}</span></p>`;
+                summaryHTML += `<p><strong>Tempo médio de resposta:</strong> ${meanRt == null ? 'N/A' : meanRt + ' s'}</p>`;
                 scoreSummary.innerHTML = summaryHTML;
 
-                let sourceText = `Fonte das normas: ${r.normSource}.`;
-                if (r.percentile == null) {
-                    sourceText += ' Itens originais/customizados; normas publicadas (Qualls et al., 2000) NÃO se aplicam. A interpretação por percentil será reativada com normas locais coletadas com ESTE banco.';
-                }
-                normativeSource.textContent = sourceText;
+                // Sem percentil/faixa/interpretação clínica nesta versão — apenas coleta de dados brutos.
+                normativeSource.textContent = 'Esta versão realiza apenas a coleta de dados brutos para a normatização da plataforma Nexo Cognitivo (amostra brasileira).';
             }
 
             // FONTE ÚNICA dos resultados — usada de forma idêntica em PDF, JSON, CSV e hooks.
@@ -1050,14 +1062,17 @@
                         form: state.form,
                         testVersion: `${state.totalItems} itens`,
                         rawScore: r.rawScore,
-                        adjustedScore: r.adjustedScore,
+                        adjustedScore: r.adjustedScore, // = rawScore nesta versão (sem ajustes)
                         totalItems: state.totalItems,
                         accuracy: (state.score / state.totalItems * 100).toFixed(2) + '%',
-                        percentile: r.percentile,
-                        band: r.band,
-                        normSource: r.normSource,
+                        meanReactionTime: meanReactionTime(), // s (média) — métrica bruta
+                        // Camada normativa desligada nesta versão: percentile/band SEMPRE null.
+                        percentile: r.percentile, // null
+                        band: r.band,             // null
+                        normSource: r.normSource, // 'Normas locais pendentes (Nexo Cognitivo)'
                         normsVersion: r.normsVersion,
-                        appliedAdjustments: r.appliedAdjustments
+                        interpretationEnabled: NORMS.interpretationEnabled, // false
+                        appliedAdjustments: r.appliedAdjustments // []
                     },
                     trials: state.resultsData
                 };
@@ -1145,12 +1160,13 @@
                 doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 50);
 
                 doc.setFontSize(12);
-                doc.text("Resumo do Desempenho", 14, 62);
+                doc.text("Desempenho (dados brutos)", 14, 62);
+                // SEM percentil/faixa/interpretação nesta versão — apenas desempenho bruto.
                 const summaryText = [
                     `Forma aplicada: ${results.summary.form}`,
                     `Pontuação Bruta: ${results.summary.rawScore}/${results.summary.totalItems} (${results.summary.accuracy})`,
-                    `Percentil: ${results.summary.percentile == null ? 'N/A — normas locais pendentes' : results.summary.percentile}`,
-                    `Fonte das normas: ${results.summary.normSource}`
+                    `Tempo médio de resposta: ${results.summary.meanReactionTime == null ? 'N/A' : results.summary.meanReactionTime + ' s'}`,
+                    `Observação: coleta de dados brutos; normas locais pendentes (Nexo Cognitivo).`
                 ];
                 doc.setFontSize(10);
                 doc.text(summaryText, 14, 70);
@@ -1165,12 +1181,13 @@
                         resultDetail,
                         res.isCorrect ? 'Correto' : 'Incorreto',
                         res.errorType,
+                        res.d == null ? '' : res.d,
                         res.reactionTime
                     ];
                 });
 
                 doc.autoTable({
-                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tipo de Erro', 'Tempo (s)']],
+                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tipo de Erro', 'd', 'Tempo (s)']],
                     body: tableData,
                     startY: 94,
                     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
