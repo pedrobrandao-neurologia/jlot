@@ -1,0 +1,49 @@
+name: Deploy (inject commit + GitHub Pages)
+
+# Injeta o hash curto do commit no placeholder __COMMIT__ do index.html e publica
+# o app (arquivo único, self-contained) no GitHub Pages. Roda ao integrar na branch
+# padrão; não afeta branches de feature/PR.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Permite apenas um deploy concorrente.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Inject commit hash (__COMMIT__ -> short SHA)
+        run: |
+          mkdir -p dist
+          cp index.html dist/index.html
+          SHORT_SHA="$(echo "${GITHUB_SHA}" | cut -c1-7)"
+          sed -i "s/__COMMIT__/${SHORT_SHA}/g" dist/index.html
+          echo "Commit injetado: ${SHORT_SHA}"
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

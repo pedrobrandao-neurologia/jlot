@@ -17,37 +17,102 @@
             -moz-osx-font-smoothing: grayscale;
         }
 
+        /*
+         * CONVENÇÃO GEOMÉTRICA UNIFICADA (Fase 1)
+         * Estímulo e resposta usam a MESMA origem de transformação (bottom center)
+         * e a MESMA fórmula de rotação (rotate(angle - 90)).
+         * Assim, cada índice 1..11 corresponde a UMA linha visualmente inequívoca:
+         *   índice 1  = 0°   -> rotate(-90deg) -> raio horizontal apontando à ESQUERDA
+         *   índice 6  = 90°  -> rotate(0deg)   -> raio vertical
+         *   índice 11 = 180° -> rotate(+90deg) -> raio horizontal apontando à DIREITA
+         * Os índices 1 e 11 ficam visualmente distintos (não mais idênticos).
+         */
+        .stimulus-cell {
+            position: relative;
+            width: 160px;
+            height: 124px;
+        }
+
         .stimulus-line {
+            position: absolute;
+            bottom: 8px;
+            left: 50%;
             width: 4px;
-            height: 100px; /* Comprimento consistente da linha de estímulo */
+            height: 104px; /* Comprimento consistente da linha de estímulo */
             background-color: #DC2626; /* Vermelho vivo para destaque */
-            transform-origin: center;
+            transform-origin: bottom center;
+            border-radius: 2px;
             transition: transform 0.3s ease;
+        }
+
+        /* Hitbox invisível (~40px) p/ alvo de toque/foco amplo; a linha fina fica visível dentro.
+           A SELEÇÃO por ponteiro é resolvida por "linha mais próxima do ângulo" no contêiner
+           (.semicircle-frame), pois as linhas irradiam de um ponto e seus retângulos se
+           sobrepõem perto da base — o nearest-angle elimina ambiguidade e vãos. A hitbox
+           continua como afordância visual de foco e alvo de teclado (Tab + Enter/Espaço). */
+        .response-hitbox {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 40px;
+            height: 150px;
+            transform-origin: bottom center;
+            background: transparent;
+            pointer-events: none; /* ponteiro tratado pelo contêiner (nearest-angle) */
+        }
+
+        .semicircle-frame { cursor: pointer; }
+
+        .response-hitbox:focus-visible {
+            outline: 3px solid #2563EB; /* foco visível p/ teclado (WCAG) */
+            outline-offset: 2px;
+            border-radius: 8px;
         }
 
         .response-line {
             position: absolute;
             bottom: 0;
             left: 50%;
+            transform: translateX(-50%);
             width: 4px;
-            height: 150px; /* Linhas de resposta mais longas para fácil clique */
+            height: 150px; /* Linha fina visível (centrada na hitbox) */
             background-color: #1F2937; /* Cinza escuro para contraste */
             transform-origin: bottom center;
-            cursor: pointer;
-            transition: background-color 0.2s ease-in-out;
+            transition: background-color 0.2s ease-in-out, width 0.15s ease-in-out;
             border-radius: 2px;
+            pointer-events: none; /* cliques/foco são tratados pela hitbox */
         }
 
+        .response-label {
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            pointer-events: none;
+        }
+
+        /* Estados com pista REDUNDANTE (não dependem só de cor): espessura muda também. */
         .response-line.selected {
             background-color: #3B82F6; /* Azul para indicar seleção */
+            width: 7px;
         }
-        
+
         .response-line.correct {
             background-color: #16A34A; /* Verde para feedback correto */
+            width: 7px;
         }
 
         .response-line.incorrect {
             background-color: #DC2626; /* Vermelho para feedback incorreto */
+            width: 7px;
+        }
+
+        /* Moldura do semicírculo com proporção constante p/ estabilidade geométrica. */
+        .semicircle-frame {
+            position: relative;
+            width: 100%;
+            max-width: 640px;
+            aspect-ratio: 2 / 1; /* semicírculo: largura : altura = 2 : 1 */
+            margin: 0 auto;
         }
 
         /* Animação de fade-in para transições suaves */
@@ -90,7 +155,7 @@
         <!-- Tela de Informações do Participante -->
         <div id="participantInfoScreen" class="hidden fade-in">
             <h1 class="text-2xl md:text-3xl font-bold text-center text-gray-900 mb-4">Informações do Participante</h1>
-            <p class="text-center text-gray-700 mb-6">Por favor, selecione seu gênero. Esta informação é utilizada para comparar seu resultado com os dados normativos apropriados.</p>
+            <p class="text-center text-gray-700 mb-6">Selecione o gênero (uso opcional, apenas para aplicação independente). Em integração com a plataforma, os dados demográficos são fornecidos externamente.</p>
             <div class="flex justify-center gap-4 mb-8">
                 <label class="flex items-center p-4 border rounded-lg cursor-pointer hover:bg-gray-50">
                     <input type="radio" name="gender" value="Masculino" class="mr-2">
@@ -119,22 +184,24 @@
         
         <!-- Área do Teste -->
         <div id="testArea" class="hidden fade-in">
-            <div class="text-center mb-4">
-                <p id="progressIndicator" class="text-lg font-medium text-gray-600"></p>
+            <div class="flex items-center justify-between mb-4 gap-2">
+                <p id="progressIndicator" class="text-lg font-medium text-gray-600" role="status" aria-live="polite"></p>
+                <button id="fullscreenBtn" type="button" class="text-sm text-gray-600 border border-gray-300 rounded-lg py-1 px-3 hover:bg-gray-100" aria-label="Alternar tela cheia">⛶ Tela cheia</button>
             </div>
+            <p class="text-center text-sm text-gray-500 mb-2">Selecione com o mouse/toque ou pelas teclas <strong>1–11</strong>.</p>
             <!-- Área de Estímulo -->
             <div class="stimulus-area w-full h-40 flex justify-center items-center mb-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
-                <div id="stimulusLinesContainer" class="flex justify-center items-center gap-16">
+                <div id="stimulusLinesContainer" class="flex justify-center items-center gap-16" role="img" aria-label="Duas linhas-alvo a serem identificadas">
                     <!-- Linhas de estímulo serão inseridas aqui -->
                 </div>
             </div>
             <!-- Área de Resposta -->
-            <div class="response-area w-full h-64 md:h-80 relative flex justify-center items-center mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
-                <div id="responseSemicircle" class="w-full h-full max-w-2xl relative">
+            <div class="response-area w-full relative flex justify-center items-center mt-4 bg-gray-50 rounded-lg p-4 border border-gray-200">
+                <div id="responseSemicircle" class="semicircle-frame" role="group" aria-label="Conjunto de 11 linhas numeradas">
                     <!-- Linhas de resposta serão inseridas aqui -->
                 </div>
             </div>
-             <div id="feedbackMessage" class="text-center mt-4 h-8 text-xl font-semibold"></div>
+             <div id="feedbackMessage" class="text-center mt-4 h-8 text-xl font-semibold" role="status" aria-live="assertive"></div>
         </div>
 
         <!-- Tela de Resultados -->
@@ -154,8 +221,52 @@
         </div>
     </div>
 
+    <!-- ================================================================
+         SCHEMA DO OBJETO DE RESULTADOS (Fase 5) — integração com a plataforma-hospedeira
+         ================================================================
+         Ao concluir o teste, o MESMO objeto é usado em PDF, JSON, CSV e nos hooks
+         de integração (window.JLOT_onComplete(results) e window.parent.postMessage).
+
+         postMessage payload: { type: 'JLOT_COMPLETE', payload: <results> }
+
+         ⚠️ NESTA VERSÃO a camada normativa está DESLIGADA: percentile e band saem SEMPRE null
+         e adjustedScore = rawScore. O app só MEDE e EXPORTA dados brutos; as normas locais serão
+         geradas depois pela plataforma Nexo Cognitivo (basta inserir coeficientes em NORMS).
+
+         results = {
+           app: { name, version, commit },        // commit = '__COMMIT__' até ser injetado no deploy
+           summary: {
+             date,                 // ISO timestamp de geração do relatório
+             participantGender,    // fallback standalone (pode ser null)
+             demographics: { sex, ageYears, educationYears },  // recebidas DO HOST (qualquer um null)
+             form,                 // 'SHORT_A' | 'SHORT_B' | 'LONG_30'
+             testVersion,          // ex.: "15 itens"
+             rawScore, adjustedScore, totalItems, accuracy,
+             meanReactionTime,     // s (média) — métrica bruta
+             percentile,           // SEMPRE null nesta versão (sem norma)
+             band,                 // SEMPRE null nesta versão
+             normSource,           // 'Normas locais pendentes (Nexo Cognitivo)'
+             normsVersion, interpretationEnabled /* false */, appliedAdjustments /* [] */
+           },
+           trials: [ {
+             trial, itemId, baseId, mirrored, d, angularSeparationDeg, b,
+             targetIndices, selectedIndices, targetAngles, selectedAngles,
+             perLine: [ { index, hit } ],
+             isCorrect, errorType, reactionTime, timestamp   // timestamp ISO por item
+           } ]
+         }
+    ============================================================= -->
     <script>
         document.addEventListener('DOMContentLoaded', () => {
+            // Informações do app (versão/commit) para os metadados do relatório.
+            const APP_INFO = {
+                name: 'JLOT',
+                version: '1.0.0',
+                // Placeholder substituído pelo hash curto do commit no deploy (GitHub Action).
+                // Ver .github/workflows/deploy.yml. Em uso local (file://) permanece '__COMMIT__'.
+                commit: '__COMMIT__'
+            };
+
             // Elementos da UI
             const instructionsScreen = document.getElementById('instructionsScreen');
             const participantInfoScreen = document.getElementById('participantInfoScreen');
@@ -181,31 +292,317 @@
             const PRACTICE_TRIALS = 5;
             const SHORT_TEST_ITEMS = 15;
             const LONG_TEST_ITEMS = 30;
-            const ANGLES = Array.from({ length: 11 }, (_, i) => i * (180 / 10)); // 0, 18, 36, ... 180
 
-            // Dados Normativos para a forma curta (15 itens)
-            const NORMATIVE_DATA_SHORT_FORM = {
-                // Pontuação Ajustada: [Percentil (baseado em % Cumulativa da tabela), Interpretação]
-                // Fonte: Qualls et al. (2000). Arch Clin Neuropsychol.
-                // NOTA: A tabela original possui inconsistências. Esta implementação utiliza os valores de "% Cumulativa" diretamente como foram fornecidos.
-                0:  ['<1', 'Déficit Severo'], 1:  ['<1', 'Déficit Severo'], 2:  ['<1', 'Déficit Severo'],
-                3:  ['<1', 'Déficit Severo'], 4:  ['<1', 'Déficit Severo'], 5:  ['<1', 'Déficit Severo'],
-                6:  ['11', 'Déficit Moderado'], 7:  ['22', 'Déficit Moderado'], 8:  ['~30', 'Déficit Leve'],
-                9:  ['~35', 'Déficit Leve'], 10: ['~42', 'Limítrofe'], 11: ['~57', 'Normal'],
-                12: ['~72', 'Normal'], 13: ['~91', 'Normal'], 14: ['~98', 'Normal'], 15: ['>99', 'Normal'], 16: ['>99', 'Normal']
+            // ----------------------------------------------------------------
+            // GEOMETRIA (convenção única para estímulo e resposta) — Fase 1
+            // Índice k (1..11) -> ângulo (k-1)*18 graus: 1=0°, 6=90°, 11=180°.
+            // Esquerda = índices 1–5 (0–72°); vertical = 6 (90°); direita = 7–11 (108–180°).
+            // ----------------------------------------------------------------
+            const N_LINES = 11;
+            const ANGLE_STEP = 18;
+            const ALL_INDICES = Array.from({ length: N_LINES }, (_, i) => i + 1); // 1..11
+            const indexToAngle = idx => (idx - 1) * ANGLE_STEP;                   // 1->0 ... 11->180
+            // Mesma fórmula de rotação para estímulo e resposta (origem bottom center):
+            const lineRotation = angle => angle - 90; // 0°->-90 (esq.), 90°->0 (vert.), 180°->+90 (dir.)
+            const ANGLES = ALL_INDICES.map(indexToAngle); // 0, 18, 36, ... 180 (compat.)
+
+            // ================================================================
+            // BANCOS DE ITENS FIXOS (Fase 2) — conjunto ORIGINAL/CUSTOMIZADO.
+            // NÃO são os itens proprietários de Benton/Qualls/Woodard.
+            // Convenção: cada item é um par de ÍNDICES de linha (1..11),
+            // onde índice k corresponde ao ângulo (k-1)*18 graus (1=0°, 6=90°, 11=180°).
+            // Esquerda = índices 1–5 (0–72°), vertical = 6 (90°), direita = 7–11 (108–180°).
+            // ================================================================
+            const ITEM_BANKS = {
+              // Banco original/customizado. NÃO corresponde aos itens proprietários de Benton.
+              // Balanceamento de ocorrências de linha no LONG_30: esquerda=26, vertical=6, direita=28
+              // (quase simétrico; o modo "balanceado" da Fase 4 espelha os itens e zera o resíduo).
+              // 'd' é uma dificuldade HEURÍSTICA (0..1) por configuração angular, NÃO validada empiricamente.
+              LONG_30: [
+                { id: 'L01', pair: [2, 9] }, { id: 'L02', pair: [5, 7] }, { id: 'L03', pair: [1, 6] },
+                { id: 'L04', pair: [3, 10] }, { id: 'L05', pair: [4, 8] }, { id: 'L06', pair: [2, 5] },
+                { id: 'L07', pair: [7, 11] }, { id: 'L08', pair: [3, 9] }, { id: 'L09', pair: [6, 10] },
+                { id: 'L10', pair: [1, 4] }, { id: 'L11', pair: [5, 9] }, { id: 'L12', pair: [2, 11] },
+                { id: 'L13', pair: [4, 7] }, { id: 'L14', pair: [8, 11] }, { id: 'L15', pair: [3, 6] },
+                { id: 'L16', pair: [5, 10] }, { id: 'L17', pair: [1, 8] }, { id: 'L18', pair: [4, 9] },
+                { id: 'L19', pair: [6, 8] }, { id: 'L20', pair: [2, 7] }, { id: 'L21', pair: [3, 11] },
+                { id: 'L22', pair: [5, 8] }, { id: 'L23', pair: [1, 10] }, { id: 'L24', pair: [4, 11] },
+                { id: 'L25', pair: [2, 6] }, { id: 'L26', pair: [7, 10] }, { id: 'L27', pair: [3, 8] },
+                { id: 'L28', pair: [5, 11] }, { id: 'L29', pair: [6, 9] }, { id: 'L30', pair: [4, 10] }
+              ],
+              // Formas curtas paralelas: A = itens ímpares de LONG_30, B = itens pares (método
+              // de divisão ímpar/par inspirado em Woodard, aplicado a ESTE banco — não são os itens de Woodard).
+              // São aproximadamente paralelas por intercalação; o equating definitivo deve ser empírico (normas locais).
+              SHORT_A: [
+                { id: 'A01', pair: [2, 9] }, { id: 'A02', pair: [1, 6] }, { id: 'A03', pair: [4, 8] },
+                { id: 'A04', pair: [7, 11] }, { id: 'A05', pair: [6, 10] }, { id: 'A06', pair: [5, 9] },
+                { id: 'A07', pair: [4, 7] }, { id: 'A08', pair: [3, 6] }, { id: 'A09', pair: [1, 8] },
+                { id: 'A10', pair: [6, 8] }, { id: 'A11', pair: [3, 11] }, { id: 'A12', pair: [1, 10] },
+                { id: 'A13', pair: [2, 6] }, { id: 'A14', pair: [3, 8] }, { id: 'A15', pair: [6, 9] }
+              ],
+              SHORT_B: [
+                { id: 'B01', pair: [5, 7] }, { id: 'B02', pair: [3, 10] }, { id: 'B03', pair: [2, 5] },
+                { id: 'B04', pair: [3, 9] }, { id: 'B05', pair: [1, 4] }, { id: 'B06', pair: [2, 11] },
+                { id: 'B07', pair: [8, 11] }, { id: 'B08', pair: [5, 10] }, { id: 'B09', pair: [4, 9] },
+                { id: 'B10', pair: [2, 7] }, { id: 'B11', pair: [5, 8] }, { id: 'B12', pair: [4, 11] },
+                { id: 'B13', pair: [7, 10] }, { id: 'B14', pair: [5, 11] }, { id: 'B15', pair: [4, 10] }
+              ],
+              // Itens de prática (familiarização) — fáceis, ausentes dos bancos de teste para evitar pré-exposição.
+              PRACTICE_5: [
+                { id: 'P01', pair: [6, 11] }, { id: 'P02', pair: [1, 3] }, { id: 'P03', pair: [9, 11] },
+                { id: 'P04', pair: [2, 8] }, { id: 'P05', pair: [1, 7] }
+              ]
             };
-            
+
+            // Dificuldade HEURÍSTICA por configuração angular (0=fácil .. 1=difícil). NÃO é validada.
+            // Mais difícil quando ambas as linhas são oblíquas (longe de 0/90/180) e quando estão angularmente próximas.
+            function angularDifficulty(pair) {
+              const ang = idx => (idx - 1) * 18;                 // 0..180
+              const a = ang(pair[0]), b = ang(pair[1]);
+              const anchorDist = t => Math.min(t, Math.abs(90 - t), 180 - t); // 0 nos âncoras 0/90/180
+              const obliquity = t => anchorDist(t) / 45;          // 0 (âncora) .. 1 (máx. em 45/135)
+              const sep = Math.abs(a - b) / 180;                  // 0..1
+              const raw = 0.6 * ((obliquity(a) + obliquity(b)) / 2) + 0.4 * (1 - sep);
+              return Math.round(raw * 100) / 100;
+            }
+
+            // Configuração de seleção de forma curta (sem UI dedicada; alterável por código/host).
+            const TEST_CONFIG = {
+                shortForm: 'SHORT_A',   // 'SHORT_A' (padrão) ou 'SHORT_B' (reteste)
+                parallelMode: false     // true: alterna A/B a cada aplicação (reteste longitudinal sem efeito de aprendizagem)
+            };
+
+            // Resolve qual banco de forma curta usar (respeita modo paralelo A/B).
+            function resolveShortFormBank() {
+                if (!TEST_CONFIG.parallelMode) return TEST_CONFIG.shortForm;
+                // Modo paralelo: alterna A↔B por aplicação, persistido na aba (sessionStorage).
+                let n = 0;
+                try { n = parseInt(sessionStorage.getItem('jlot_short_run_count') || '0', 10) || 0; } catch (e) {}
+                try { sessionStorage.setItem('jlot_short_run_count', String(n + 1)); } catch (e) {}
+                return (n % 2 === 0) ? 'SHORT_A' : 'SHORT_B';
+            }
+
+            // ================================================================
+            // OPÇÕES METODOLÓGICAS — MODO PESQUISA (Fase 4). Todas DESLIGADAS por padrão.
+            // Com todas off, o comportamento é idêntico ao teste clássico.
+            // ================================================================
+            const RESEARCH_FLAGS = {
+                // Correção de assimetria esquerda↔direita (Treccani & Cubelli, 2011/2018):
+                // apresenta cada item de teste também na sua imagem espelhada e permite
+                // análise por linha individual (campo perLine nos dados).
+                balancedMode: false,
+                // Formas paralelas A/B para reteste longitudinal (modelo ímpar/par de Woodard).
+                // Espelha TEST_CONFIG.parallelMode (sincronizado em applyHostConfig).
+                parallelForms: false,
+                // Registra a separação angular-alvo por item (sempre informativo; não altera o fluxo).
+                recordAngularSeparation: true
+            };
+
+            // Espelhamento esquerda↔direita por transformação de índice: ângulo -> 180 - ângulo,
+            // o que equivale a índice k -> (N_LINES + 1) - k (12 - k). Vertical (6) é invariante.
+            const mirrorIndex = idx => (N_LINES + 1) - idx;
+            const mirrorPair = pair => pair.map(mirrorIndex).sort((a, b) => a - b);
+
+            // Separação angular do par (graus). Ângulos próximos = item mais difícil.
+            const angularSeparation = pair => Math.abs(indexToAngle(pair[0]) - indexToAngle(pair[1]));
+
+            // Expande os itens de TESTE conforme o modo. No modo balanceado, cada item
+            // gera dois sub-itens: original (mirrored:false) e espelhado (mirrored:true),
+            // ambos com o mesmo baseId. Fora do modo balanceado, retorna os itens inalterados.
+            function expandItemsForMode(items) {
+                if (!RESEARCH_FLAGS.balancedMode) {
+                    return items.map(it => ({ ...it, baseId: it.id, mirrored: false }));
+                }
+                const out = [];
+                items.forEach(it => {
+                    out.push({ ...it, baseId: it.id, mirrored: false });
+                    out.push({ ...it, id: it.id + 'm', baseId: it.id, mirrored: true, pair: mirrorPair(it.pair) });
+                });
+                return out;
+            }
+
+            // ================================================================
+            // MOTOR NORMATIVO (Fase 3) — objeto único, VERSIONADO, com 'source' por tabela.
+            // Estrutura numérica de saída por escore:
+            //   { percentile: number|null, band: 'severo'|'moderado'|'leve'|'limitrofe'|'normal'|null,
+            //     ciLow?: number, ciHigh?: number }
+            //
+            // ⚠️ NESTA VERSÃO A CAMADA NORMATIVA ESTÁ DESLIGADA (interpretationEnabled:false).
+            // O app apenas MEDE e EXPORTA dados brutos. A plataforma Nexo Cognitivo coletará uma
+            // ampla amostra brasileira e gerará as normas locais depois. Enquanto isso,
+            // computeResult retorna SEMPRE percentile:null e band:null.
+            // Para ativar no futuro (sem refatorar): preencher as tabelas, applicable:true e
+            // interpretationEnabled:true. A estrutura abaixo já está pronta para receber coeficientes.
+            // ================================================================
+            const NORMS = {
+                version: '1.0.0',
+                // Gate global da interpretação normativa de SAÍDA. Mantido FALSE nesta versão.
+                interpretationEnabled: false,
+
+                // Normas por FORMA. O banco atual é CUSTOMIZADO -> sem normas válidas (applicable:false).
+                // Normatização local pendente — será gerada pela plataforma Nexo Cognitivo a partir
+                // de amostra brasileira. Para ativar: preencher table e applicable:true.
+                forms: {
+                    LONG_30: {
+                        applicable: false,
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        // Efeito de sexo será estimado empiricamente na normatização local; não aplicar
+                        // ajuste fixo. O "+1 mulheres" da forma COMPLETA de Benton fica permanentemente off.
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
+                        table: null
+                    },
+                    SHORT_A: {
+                        applicable: false,
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
+                        table: null
+                    },
+                    SHORT_B: {
+                        applicable: false,
+                        source: 'Normas locais pendentes (Nexo Cognitivo)',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Efeito de sexo estimado na normatização local (Nexo Cognitivo)' } },
+                        table: null
+                    }
+                },
+
+                // REFERÊNCIA HISTÓRICA — DESATIVADA. Aplicava-se aos itens OFICIAIS da forma curta
+                // de Benton (AUSENTES neste app). Migrada aqui apenas para documentação (applicable:false).
+                // NOTA: a tabela original de Qualls possui inconsistências; valores "% cumulativa" não
+                // são percentis pontuais limpos. Entradas duvidosas (~, <, >) -> percentile:null (referência histórica desativada).
+                historical: {
+                    QUALLS_2000_SHORT_OFFICIAL: {
+                        applicable: false,
+                        appliesTo: 'Itens OFICIAIS da forma curta de Benton (não presentes neste banco)',
+                        source: 'Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton Judgment of Line Orientation Test. Archives of Clinical Neuropsychology, 15(2), 159-163.',
+                        adjustments: { femalePlusOne: { enabled: false, source: 'Benton forma completa; referência histórica desativada' } },
+                        // rawScore -> { percentile, band }. Só 6 e 7 tinham % cumulativa "limpa".
+                        table: {
+                            0:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            1:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            2:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            3:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            4:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            5:  { percentile: null, band: 'severo' },   // orig. '<1'
+                            6:  { percentile: 11,   band: 'moderado' },
+                            7:  { percentile: 22,   band: 'moderado' },
+                            8:  { percentile: null, band: 'leve' },     // orig. '~30' (inconsistente)
+                            9:  { percentile: null, band: 'leve' },     // orig. '~35' (inconsistente)
+                            10: { percentile: null, band: 'limitrofe' },// orig. '~42' (inconsistente)
+                            11: { percentile: null, band: 'normal' },   // orig. '~57' (inconsistente)
+                            12: { percentile: null, band: 'normal' },   // orig. '~72' (inconsistente)
+                            13: { percentile: null, band: 'normal' },   // orig. '~91' (inconsistente)
+                            14: { percentile: null, band: 'normal' },   // orig. '~98' (inconsistente)
+                            15: { percentile: null, band: 'normal' },   // orig. '>99'
+                            16: { percentile: null, band: 'normal' }    // orig. '>99'
+                        }
+                    }
+                },
+
+                // GANCHOS para ajustes demográficos. Ajustes demográficos (idade/escolaridade/sexo)
+                // virão das normas locais da plataforma Nexo Cognitivo; sem valores inventados aqui.
+                demographicAdjustments: {
+                    age:       { source: null, table: null }, // idade (modelo tipo MOANS) — pendente (Nexo Cognitivo)
+                    education: { source: null, table: null }, // escolaridade (modelo tipo NEURONORMA) — pendente (Nexo Cognitivo)
+                    sex:       { source: null, table: null }  // sexo — pendente (Nexo Cognitivo)
+                }
+            };
+
+            // Função PURA: interpreta um escore bruto recebendo a demografia DE FORA.
+            // demographics = { sex, ageYears, educationYears } (qualquer um pode ser null).
+            // Retorna { rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments }.
+            //
+            // NESTA VERSÃO retorna SEMPRE percentile:null e band:null (camada normativa desligada).
+            // O bloco abaixo (cálculo a partir das tabelas) fica pronto, mas só executa quando
+            // NORMS.interpretationEnabled === true E a forma tiver applicable:true + table preenchida.
+            function computeResult({ rawScore, form, demographics }) {
+                const demo = demographics || {};
+                const sex = demo.sex != null ? demo.sex : null;
+                const ageYears = demo.ageYears != null ? demo.ageYears : null;
+                const educationYears = demo.educationYears != null ? demo.educationYears : null;
+
+                const formNorm = (NORMS.forms && NORMS.forms[form]) || null;
+                const appliedAdjustments = [];
+                let adjustedScore = rawScore; // = rawScore nesta versão (sem +1)
+                let percentile = null, band = null, ciLow, ciHigh;
+                let normSource = formNorm ? formNorm.source : 'Normas locais pendentes (Nexo Cognitivo)';
+
+                if (NORMS.interpretationEnabled && formNorm && formNorm.applicable && formNorm.table) {
+                    // Ajuste +1 para mulheres: SÓ quando a norma o habilita E o sexo é informado.
+                    const fpo = formNorm.adjustments && formNorm.adjustments.femalePlusOne;
+                    if (fpo && fpo.enabled && sex === 'Feminino') {
+                        adjustedScore = rawScore + 1;
+                        appliedAdjustments.push({ type: 'femalePlusOne', delta: 1, source: fpo.source });
+                    }
+                    // Ajustes por idade/escolaridade/sexo virão das normas locais (Nexo Cognitivo).
+                    const entry = formNorm.table[adjustedScore] || null;
+                    if (entry) {
+                        percentile = entry.percentile != null ? entry.percentile : null;
+                        band = entry.band != null ? entry.band : null;
+                        if (entry.ciLow != null) ciLow = entry.ciLow;
+                        if (entry.ciHigh != null) ciHigh = entry.ciHigh;
+                    }
+                }
+                // Camada desligada nesta versão -> percentile:null, band:null; normSource explica o motivo.
+
+                const result = {
+                    rawScore, adjustedScore, percentile, band, normSource, appliedAdjustments,
+                    demographics: { sex, ageYears, educationYears }, normsVersion: NORMS.version
+                };
+                if (ciLow != null) result.ciLow = ciLow;
+                if (ciHigh != null) result.ciHigh = ciHigh;
+                return result;
+            }
+
             // Estado do Teste
             let state = {
                 phase: 'instructions', // instructions, info, practice, selection, test, results
                 participantGender: null, totalItems: 0, currentItem: 0, score: 0,
                 currentTargets: [], selectedResponses: [], startTime: 0,
-                resultsData: [], lastTrialTargets: [] 
+                resultsData: [],
+                items: [],            // itens (com d) da fase atual, na ordem do banco
+                form: null,           // 'PRACTICE_5' | 'SHORT_A' | 'SHORT_B' | 'LONG_30'
+                currentItemData: null,// item atual { id, pair, d }
+                responseLocked: false,// trava cliques/teclas após 2 seleções (estado consistente)
+                // Demografia recebida DE FORA (plataforma-hospedeira). Qualquer campo pode ser null.
+                // A tela de gênero é apenas FALLBACK opcional para uso standalone.
+                demographics: { sex: null, ageYears: null, educationYears: null }
             };
+
+            // Configuração injetada pela plataforma-hospedeira (opcional), antes do carregamento do app:
+            //   window.JLOT_CONFIG = { demographics: { sex, ageYears, educationYears },
+            //                          shortForm: 'SHORT_A'|'SHORT_B', parallelMode: bool,
+            //                          flags: { balancedMode, parallelForms, recordAngularSeparation } }
+            (function applyHostConfig() {
+                const cfg = (typeof window !== 'undefined' && window.JLOT_CONFIG) ? window.JLOT_CONFIG : null;
+                if (cfg) {
+                    if (cfg.demographics) state.demographics = { ...state.demographics, ...cfg.demographics };
+                    if (cfg.shortForm === 'SHORT_A' || cfg.shortForm === 'SHORT_B') TEST_CONFIG.shortForm = cfg.shortForm;
+                    if (typeof cfg.parallelMode === 'boolean') TEST_CONFIG.parallelMode = cfg.parallelMode;
+                    if (cfg.flags) Object.assign(RESEARCH_FLAGS, cfg.flags);
+                }
+                // Formas paralelas A/B são controladas por TEST_CONFIG.parallelMode; mantém os dois em sincronia.
+                if (RESEARCH_FLAGS.parallelForms) TEST_CONFIG.parallelMode = true;
+                RESEARCH_FLAGS.parallelForms = TEST_CONFIG.parallelMode;
+            })();
             
-            const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            let audioContext = null;
+            try { audioContext = AudioCtx ? new AudioCtx() : null; } catch (e) { audioContext = null; }
+
+            // Navegadores suspendem contextos criados no load; retoma no PRIMEIRO gesto do usuário,
+            // garantindo o som da prática. Os listeners se autorremovem após desbloquear.
+            let audioUnlocked = false;
+            function unlockAudio() {
+                if (audioUnlocked || !audioContext) return;
+                audioUnlocked = true;
+                try { if (audioContext.state === 'suspended') audioContext.resume(); } catch (e) {}
+                ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.removeEventListener(ev, unlockAudio));
+            }
+            ['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, unlockAudio, { passive: true }));
 
             function playTone(type) {
+                if (!audioContext) return;
+                try { if (audioContext.state === 'suspended') audioContext.resume(); } catch (e) {}
                 const oscillator = audioContext.createOscillator();
                 const gainNode = audioContext.createGain();
                 oscillator.connect(gainNode);
@@ -223,176 +620,274 @@
                 gainNode.gain.exponentialRampToValueAtTime(0.00001, audioContext.currentTime + 0.2);
                 oscillator.stop(audioContext.currentTime + 0.2);
             }
-            
-            function shuffleArray(array) {
-                for (let i = array.length - 1; i > 0; i--) {
-                    const j = Math.floor(Math.random() * (i + 1));
-                    [array[i], array[j]] = [array[j], array[i]];
+
+            // ----------------------------------------------------------------
+            // Entrada por TECLADO (teclas 1–11 selecionam linhas) — Fase 6.
+            // Desambiguação de '1' (linha 1) vs '10'/'11': após '1', apenas '0'/'1'
+            // formam 10/11; qualquer outro dígito confirma a linha 1 e é reprocessado.
+            // '1' sozinho confirma após ~350ms; '2'–'9' são inequívocos (selecionam na hora).
+            // ----------------------------------------------------------------
+            let keyBuffer = '';
+            let keyTimer = null;
+            function resetKeyboardBuffer() {
+                keyBuffer = '';
+                if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
+            }
+            function commitKey(value) {
+                resetKeyboardBuffer();
+                if (value >= 1 && value <= N_LINES) toggleResponse(value);
+            }
+            function handleDigitKey(digit) {
+                if (keyBuffer === '1') {
+                    if (keyTimer) { clearTimeout(keyTimer); keyTimer = null; }
+                    if (digit === '0') { commitKey(10); return; } // "10"
+                    if (digit === '1') { commitKey(11); return; } // "11"
+                    commitKey(1);            // outro dígito: confirma a linha 1...
+                    handleDigitKey(digit);   // ...e reprocessa o dígito atual como nova entrada
+                    return;
                 }
-                return array;
+                if (digit === '1') {
+                    keyBuffer = '1';
+                    keyTimer = setTimeout(() => commitKey(1), 350); // pode virar 10/11
+                    return;
+                }
+                commitKey(parseInt(digit, 10)); // 2–9 inequívocos; '0' sozinho é ignorado (não há linha 0)
+            }
+            function onTestKeydown(e) {
+                // Só durante um item ativo (área de teste visível) e fora de campos de formulário.
+                if (testArea.style.display !== 'block') return;
+                if (state.responseLocked) return;
+                const tag = (e.target && e.target.tagName) || '';
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                if (/^[0-9]$/.test(e.key)) {
+                    e.preventDefault();
+                    handleDigitKey(e.key);
+                }
             }
 
-            function generateTargets() {
-                let availableAngles = [...ANGLES];
-                let targets;
-                do {
-                    const shuffled = shuffleArray(availableAngles);
-                    targets = [shuffled[0], shuffled[1]].sort((a,b) => a - b);
-                } while (targets[0] === state.lastTrialTargets[0] && targets[1] === state.lastTrialTargets[1]);
-                state.lastTrialTargets = targets;
-                state.currentTargets = targets;
+            // Tela cheia opcional (o ângulo percebido depende de tamanho/DPI da tela).
+            function toggleFullscreen() {
+                const el = document.documentElement;
+                try {
+                    if (!document.fullscreenElement) {
+                        (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el);
+                    } else {
+                        (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+                    }
+                } catch (e) { /* fullscreen indisponível */ }
+            }
+            
+            // Carrega o item atual do banco fixo da fase (Fase 2). Sem aleatoriedade:
+            // os itens são apresentados sempre na MESMA ordem definida no array.
+            function loadCurrentItem() {
+                const item = state.items[state.currentItem - 1];
+                state.currentItemData = item;          // { id, pair, d }
+                state.currentTargets = [...item.pair].sort((a, b) => a - b); // array de índices
             }
 
             function createStimulusLines() {
                 stimulusLinesContainer.innerHTML = '';
-                state.currentTargets.forEach(angle => {
+                state.currentTargets.forEach(index => {
+                    const angle = indexToAngle(index);
+                    const cell = document.createElement('div');
+                    cell.className = 'stimulus-cell';
                     const line = document.createElement('div');
                     line.className = 'stimulus-line';
-                    line.style.transform = `rotate(${90 - angle}deg)`;
-                    stimulusLinesContainer.appendChild(line);
+                    // Mesma origem (bottom center) e mesma fórmula de rotação da resposta.
+                    line.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
+                    cell.appendChild(line);
+                    stimulusLinesContainer.appendChild(cell);
                 });
             }
 
             function createResponseLines() {
                 responseSemicircle.innerHTML = '';
-                ANGLES.forEach((angle, index) => {
+                ALL_INDICES.forEach(index => {
+                    const angle = indexToAngle(index);
+                    // Hitbox: alvo de toque largo (~40px), focável e acessível por teclado.
+                    const hit = document.createElement('div');
+                    hit.className = 'response-hitbox';
+                    hit.style.transform = `translateX(-50%) rotate(${lineRotation(angle)}deg)`;
+                    hit.dataset.index = index;
+                    hit.dataset.angle = angle;
+                    hit.setAttribute('role', 'button');
+                    hit.setAttribute('tabindex', '0');
+                    hit.setAttribute('aria-label', `Linha ${index} (${angle} graus)`);
+                    hit.setAttribute('aria-pressed', 'false');
+
+                    // Linha fina visível (mesma convenção geométrica; pivô no centro da hitbox).
                     const line = document.createElement('div');
-                    const label = document.createElement('div');
                     line.className = 'response-line';
-                    line.style.position = 'absolute';
-                    line.style.left = '50%';
-                    line.style.bottom = '0';
-                    line.style.height = '150px';
-                    line.style.transformOrigin = 'bottom center';
-                    line.style.transform = `translateX(-50%) rotate(${90 - angle}deg)`;
-                    line.dataset.angle = angle;
-                    line.dataset.index = index + 1;
-                    label.textContent = index + 1;
-                    label.className = 'absolute text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center cursor-pointer';
-                    label.style.top = '-12px';
-                    label.style.left = '50%';
-                    label.style.transform = `translateX(-50%) rotate(${angle - 90}deg)`;
-                    const clickHandler = () => handleResponseClick(line, angle, index + 1);
-                    line.addEventListener('click', clickHandler);
-                    label.addEventListener('click', clickHandler);
-                    line.appendChild(label);
-                    responseSemicircle.appendChild(line);
+
+                    const label = document.createElement('div');
+                    label.textContent = index;
+                    label.className = 'response-label text-sm font-bold text-gray-700 bg-white bg-opacity-75 rounded-full w-6 h-6 flex items-center justify-center';
+                    label.style.transform = `translateX(-50%) rotate(${-lineRotation(angle)}deg)`; // contra-rotação: dígito na vertical
+                    label.setAttribute('aria-hidden', 'true');
+
+                    hit.appendChild(line);
+                    hit.appendChild(label);
+                    // Teclado: Enter/Espaço na linha focada (Tab) seleciona aquela linha (índice inequívoco).
+                    hit.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                            e.preventDefault();
+                            toggleResponse(index);
+                        }
+                    });
+                    responseSemicircle.appendChild(hit);
                 });
             }
-            
-            function handleResponseClick(lineElement, angle, index) {
+
+            // Seleção por PONTEIRO: identifica a linha cujo ângulo é o mais próximo do clique/toque,
+            // relativo ao pivô (centro inferior do semicírculo). Robusto à sobreposição das hitboxes.
+            function selectNearestFromEvent(e) {
+                if (state.responseLocked || state.selectedResponses.length >= 2) return;
+                const rect = responseSemicircle.getBoundingClientRect();
+                const point = (e.touches && e.touches[0]) ? e.touches[0] : e;
+                const px = rect.left + rect.width / 2; // pivô x (centro)
+                const py = rect.bottom;                // pivô y (base)
+                const dx = point.clientX - px;
+                const dy = py - point.clientY;          // para cima = positivo
+                if (dy < 0) return;                     // clique abaixo do pivô: ignora
+                let theta = Math.atan2(dy, dx) * 180 / Math.PI; // 0 (direita) .. 180 (esquerda)
+                theta = Math.max(0, Math.min(180, theta));
+                const lineAngle = 180 - theta;          // índice 1=0° (esq.), 11=180° (dir.)
+                let index = Math.round(lineAngle / ANGLE_STEP) + 1;
+                index = Math.max(1, Math.min(N_LINES, index));
+                toggleResponse(index);
+            }
+
+            // Seleção/deseleção de uma linha (usada por clique, Enter/Espaço e teclas 1–11).
+            function toggleResponse(index) {
+                if (state.responseLocked) return;
                 if (state.selectedResponses.length >= 2) return;
-                const existingSelection = state.selectedResponses.find(sel => sel.index === index);
-                if (existingSelection) {
+                const hit = responseSemicircle.querySelector(`.response-hitbox[data-index="${index}"]`);
+                if (!hit) return;
+                const line = hit.querySelector('.response-line');
+                const existing = state.selectedResponses.find(sel => sel.index === index);
+                if (existing) {
                     state.selectedResponses = state.selectedResponses.filter(sel => sel.index !== index);
-                    lineElement.classList.remove('selected');
+                    line.classList.remove('selected');
+                    hit.setAttribute('aria-pressed', 'false');
                 } else {
-                    state.selectedResponses.push({ index, angle, element: lineElement });
-                    lineElement.classList.add('selected');
+                    state.selectedResponses.push({ index, angle: indexToAngle(index), hit, line });
+                    line.classList.add('selected');
+                    hit.setAttribute('aria-pressed', 'true');
                 }
                 if (state.selectedResponses.length === 2) {
+                    state.responseLocked = true; // impede cliques/teclas após 2 seleções
+                    responseSemicircle.style.pointerEvents = 'none';
                     checkAnswer();
                 }
             }
-            
-            function classifyError(targetAngles, selectedAngles) {
-                const errors = [];
-                const getQuadrant = (angle) => {
+
+            // ----------------------------------------------------------------
+            // PONTUAÇÃO (Fase 1) — comparação por CONJUNTO DE ÍNDICES.
+            // Sem qualquer equivalência 0°/180° (isHorizontal) e sem pareamento por ângulo.
+            // ----------------------------------------------------------------
+            // Função pura: isCorrect = (conjunto de índices selecionados === conjunto-alvo).
+            function scoreTrial(targetIndices, selectedIndices) {
+                const t = [...targetIndices].sort((a, b) => a - b);
+                const s = [...selectedIndices].sort((a, b) => a - b);
+                const isCorrect = t.length === s.length && t.every((v, i) => v === s[i]);
+                const errorType = isCorrect ? 'none' : classifyError(t, s);
+                return { isCorrect, errorType };
+            }
+
+            // Classificação de erro de Benton operando sobre ÍNDICES (alinhado, sem desalinhar alvo×resposta).
+            // Categorias: within_quadrant_displacement, misperception_v, misperception_h,
+            // quadrant_displacement e 'parcial' (1 de 2 corretos). Combinações são unidas por '|'.
+            function classifyError(targetIndices, selectedIndices) {
+                const targets = [...targetIndices].sort((a, b) => a - b);
+                const selected = [...selectedIndices].sort((a, b) => a - b);
+
+                const correctSelections = selected.filter(idx => targets.includes(idx));
+                if (correctSelections.length === 2) return 'none';
+                if (correctSelections.length === 1) return 'parcial';
+
+                // 0 acertos: pareia cada seleção ao alvo mais próximo (minimiza desalinhamento).
+                // Com 2 alvos × 2 seleções há apenas 2 pareamentos possíveis; escolhe o de menor distância total.
+                const dist = (a, b) => Math.abs(a - b);
+                const pairingDirect = dist(targets[0], selected[0]) + dist(targets[1], selected[1]);
+                const pairingSwap = dist(targets[0], selected[1]) + dist(targets[1], selected[0]);
+                const pairs = pairingSwap < pairingDirect
+                    ? [[targets[0], selected[1]], [targets[1], selected[0]]]
+                    : [[targets[0], selected[0]], [targets[1], selected[1]]];
+
+                const getQuadrant = (idx) => {
+                    const angle = indexToAngle(idx);
                     if (angle < 90) return 'left';
                     if (angle > 90) return 'right';
-                    return 'center'; // Vertical
+                    return 'center'; // vertical
                 };
-                const isHorizontal = (angle) => angle === 0 || angle === 180;
-                const isVertical = (angle) => angle === 90;
+                const isHorizontal = (idx) => idx === 1 || idx === N_LINES;   // 0° ou 180°
+                const isVertical = (idx) => indexToAngle(idx) === 90;          // 90°
 
-                const selected = [...selectedAngles].sort((a,b) => a-b);
-                const targets = [...targetAngles].sort((a,b) => a-b);
-                
-                const correctSelections = selected.filter(angle => targets.includes(angle));
-                if (correctSelections.length === 1) {
-                     errors.push('parcial');
-                } else if (correctSelections.length === 0) {
-                    // Analisa os dois erros
-                    for(let i = 0; i < 2; i++) {
-                        const target = targets[i];
-                        const selection = selected[i];
-                        
-                        if (isHorizontal(target) && !isHorizontal(selection)) errors.push('misperception_h');
-                        else if (isVertical(target) && !isVertical(selection)) errors.push('misperception_v');
-                        else if (getQuadrant(target) !== getQuadrant(selection)) errors.push('quadrant_displacement');
-                        else errors.push('within_quadrant_displacement');
-                    }
-                }
+                const errors = pairs.map(([target, selection]) => {
+                    if (target === selection) return null; // este par está correto
+                    if (isHorizontal(target) && !isHorizontal(selection)) return 'misperception_h';
+                    if (isVertical(target) && !isVertical(selection)) return 'misperception_v';
+                    if (getQuadrant(target) !== getQuadrant(selection)) return 'quadrant_displacement';
+                    return 'within_quadrant_displacement';
+                }).filter(Boolean);
+
                 return errors.length > 0 ? errors.join('|') : 'none';
             }
 
             function checkAnswer() {
                 const reactionTime = (new Date() - state.startTime) / 1000;
-                const selectedAngles = state.selectedResponses.map(sel => sel.angle);
-                const targetAngles = [...state.currentTargets];
-                
-                const isHorizontal = angle => angle === 0 || angle === 180;
-                let targetsToCheck = [...targetAngles];
-                let selectionsToCheck = [...selectedAngles];
+                const selectedIndices = state.selectedResponses.map(sel => sel.index);
+                const targetIndices = [...state.currentTargets];
 
-                // Remove correspondências exatas primeiro
-                targetsToCheck = targetsToCheck.filter(target => {
-                    const matchIndex = selectionsToCheck.indexOf(target);
-                    if (matchIndex > -1) {
-                        selectionsToCheck.splice(matchIndex, 1);
-                        return false; // Alvo correspondido, removê-lo
-                    }
-                    return true; // Alvo não correspondido, mantê-lo
-                });
-                
-                // Verifica correspondências horizontais (0 e 180 são intercambiáveis)
-                targetsToCheck = targetsToCheck.filter(target => {
-                    if (isHorizontal(target)) {
-                        const horizontalMatchIndex = selectionsToCheck.findIndex(sel => isHorizontal(sel));
-                        if (horizontalMatchIndex > -1) {
-                            selectionsToCheck.splice(horizontalMatchIndex, 1);
-                            return false; // Alvo horizontal correspondido, removê-lo
-                        }
-                    }
-                    return true; // Manter alvo se não for horizontal ou se não houver correspondência
-                });
-
-                const isCorrect = targetsToCheck.length === 0 && selectionsToCheck.length === 0;
+                const { isCorrect, errorType } = scoreTrial(targetIndices, selectedIndices);
 
                 if (isCorrect) {
                     state.score++;
                     if (state.phase === 'practice') {
-                        feedbackMessage.textContent = 'Correto!';
+                        // Feedback NÃO depende só de cor: ícone + texto (WCAG).
+                        feedbackMessage.textContent = '✓ Correto!';
                         feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-green-600';
                         playTone('correct');
                     }
                 } else {
                      if (state.phase === 'practice') {
-                        feedbackMessage.textContent = 'Incorreto.';
+                        feedbackMessage.textContent = '✗ Incorreto.';
                         feedbackMessage.className = 'text-center mt-4 h-8 text-xl font-semibold text-red-600';
                         playTone('incorrect');
                     }
                 }
-                
-                if(state.phase === 'practice') {
+
+                if (state.phase === 'practice') {
                     state.selectedResponses.forEach(sel => {
-                        sel.element.classList.remove('selected');
-                        sel.element.classList.add(isCorrect ? 'correct' : 'incorrect');
+                        sel.line.classList.remove('selected');
+                        sel.line.classList.add(isCorrect ? 'correct' : 'incorrect');
                     });
                 }
-
-                const errorType = isCorrect ? 'none' : classifyError(targetAngles, selectedAngles.sort((a,b)=>a-b));
 
                 if (state.phase === 'test') {
+                    const sortedTargets = [...targetIndices].sort((a, b) => a - b);
+                    const sortedSelected = [...selectedIndices].sort((a, b) => a - b);
+                    const item = state.currentItemData || {};
+                    // Pontuação por linha individual (útil p/ análise de assimetria — modo balanceado).
+                    const perLine = sortedTargets.map(t => ({ index: t, hit: sortedSelected.includes(t) }));
                     state.resultsData.push({
                         trial: state.currentItem,
-                        targetAngles: targetAngles.sort((a,b)=>a-b).join('|'),
-                        selectedAngles: selectedAngles.sort((a,b)=>a-b).join('|'),
-                        selectedIndexes: state.selectedResponses.map(s => s.index).sort((a,b)=>a-b).join('|'),
-                        isCorrect, errorType, reactionTime: reactionTime.toFixed(3)
+                        itemId: item.id != null ? item.id : null,
+                        baseId: item.baseId != null ? item.baseId : null,
+                        mirrored: item.mirrored === true,
+                        d: item.d != null ? item.d : null,                       // dificuldade heurística (0..1)
+                        angularSeparationDeg: item.angularSeparationDeg != null ? item.angularSeparationDeg : null,
+                        b: item.b != null ? item.b : null,                       // parâmetro TRI "b" por item — será estimado na normatização local (N grande, Nexo Cognitivo)
+                        targetIndices: sortedTargets.join('|'),
+                        selectedIndices: sortedSelected.join('|'),
+                        targetAngles: sortedTargets.map(indexToAngle).join('|'),
+                        selectedAngles: sortedSelected.map(indexToAngle).join('|'),
+                        perLine,
+                        isCorrect, errorType, reactionTime: reactionTime.toFixed(3),
+                        timestamp: new Date().toISOString()
                     });
                 }
-                
+
                 setTimeout(nextTrial, state.phase === 'practice' ? 1500 : 500);
             }
             
@@ -403,12 +898,16 @@
                 }
                 state.currentItem++;
                 state.selectedResponses = [];
+                state.responseLocked = false;             // libera entrada para o novo item
+                responseSemicircle.style.pointerEvents = '';
+                resetKeyboardBuffer();
                 feedbackMessage.textContent = '';
                 updateProgress();
-                generateTargets();
+                loadCurrentItem();
                 createStimulusLines();
                 createResponseLines();
                 state.startTime = new Date();
+                saveSession(); // snapshot do item atual (sem dados pessoais) p/ recuperação acidental
             }
             
             function updateProgress() {
@@ -416,9 +915,20 @@
                 progressIndicator.textContent = `${phaseText}: ${state.currentItem} / ${state.totalItems}`;
             }
             
-            function startPhase(phase, totalItems) {
+            function startPhase(phase, items, form) {
                 state.phase = phase;
-                state.totalItems = totalItems;
+                // Modo balanceado (Fase 4) expande apenas itens de TESTE (prática não duplica).
+                const baseItems = phase === 'test'
+                    ? expandItemsForMode(items)
+                    : items.map(it => ({ ...it, baseId: it.id, mirrored: false }));
+                // Anexa dificuldade heurística 'd' e separação angular; preserva a ordem do banco.
+                state.items = baseItems.map(it => ({
+                    ...it,
+                    d: angularDifficulty(it.pair),
+                    angularSeparationDeg: angularSeparation(it.pair)
+                }));
+                state.form = form;
+                state.totalItems = state.items.length;
                 state.currentItem = 0;
                 state.score = 0;
                 state.resultsData = [];
@@ -428,7 +938,7 @@
                 testSelectionScreen.style.display = 'none';
                 resultsScreen.style.display = 'none';
                 testArea.style.display = 'block';
-                
+
                 nextTrial();
             }
             
@@ -437,70 +947,185 @@
                 if (state.phase === 'practice') {
                     testSelectionScreen.style.display = 'block';
                 } else if (state.phase === 'test') {
+                    clearSession(); // teste concluído: nada a recuperar
                     displayResults();
                     resultsScreen.style.display = 'block';
+                    // Hook de integração: mesmo payload do PDF/JSON/CSV.
+                    emitResults(getFullResultsObject());
                 }
+            }
+
+            // ----------------------------------------------------------------
+            // RECUPERAÇÃO DE SESSÃO (Fase 5) — apenas reabertura ACIDENTAL.
+            // NÃO persiste dados pessoais: a demografia fica de fora (o host cuida disso).
+            // ----------------------------------------------------------------
+            const SESSION_KEY = 'jlot_inprogress_session';
+            function saveSession() {
+                if (state.phase !== 'test') return;
+                try {
+                    sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+                        phase: 'test', form: state.form, items: state.items,
+                        currentItem: state.currentItem, score: state.score,
+                        resultsData: state.resultsData, savedAt: new Date().toISOString()
+                    }));
+                } catch (e) { /* sessionStorage indisponível */ }
+            }
+            function clearSession() {
+                try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+            }
+            function loadSavedSession() {
+                try {
+                    const raw = sessionStorage.getItem(SESSION_KEY);
+                    if (!raw) return null;
+                    const s = JSON.parse(raw);
+                    if (s && s.phase === 'test' && Array.isArray(s.items) && s.items.length > 0
+                        && typeof s.currentItem === 'number' && s.currentItem >= 1 && s.currentItem <= s.items.length) {
+                        return s;
+                    }
+                } catch (e) {}
+                return null;
+            }
+            function resumeSession(saved) {
+                state.phase = 'test';
+                state.form = saved.form;
+                state.items = saved.items;
+                state.totalItems = saved.items.length;
+                state.score = saved.score;
+                state.resultsData = saved.resultsData;
+                state.currentItem = saved.currentItem - 1; // nextTrial re-incrementa e re-exibe o item
+                state.selectedResponses = [];
+                instructionsScreen.style.display = 'none';
+                participantInfoScreen.style.display = 'none';
+                testSelectionScreen.style.display = 'none';
+                resultsScreen.style.display = 'none';
+                testArea.style.display = 'block';
+                nextTrial();
+            }
+            function offerResume() {
+                const saved = loadSavedSession();
+                if (!saved) return;
+                const banner = document.createElement('div');
+                banner.className = 'mb-4 p-4 rounded-lg bg-yellow-50 border border-yellow-300 text-yellow-900 flex flex-col sm:flex-row items-center justify-between gap-3';
+                const msg = document.createElement('span');
+                msg.textContent = `Há um teste em andamento (forma ${saved.form}, item ${saved.currentItem} de ${saved.items.length}). Retomar de onde parou? (a demografia não é armazenada; reinforme se necessário)`;
+                const btns = document.createElement('div');
+                btns.className = 'flex gap-2 flex-shrink-0';
+                const resumeBtn = document.createElement('button');
+                resumeBtn.textContent = 'Retomar';
+                resumeBtn.className = 'bg-yellow-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-yellow-700';
+                const discardBtn = document.createElement('button');
+                discardBtn.textContent = 'Descartar';
+                discardBtn.className = 'bg-gray-300 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-400';
+                resumeBtn.addEventListener('click', () => { banner.remove(); resumeSession(saved); });
+                discardBtn.addEventListener('click', () => { clearSession(); banner.remove(); });
+                btns.appendChild(resumeBtn);
+                btns.appendChild(discardBtn);
+                banner.appendChild(msg);
+                banner.appendChild(btns);
+                instructionsScreen.insertBefore(banner, instructionsScreen.firstChild);
             }
             
-            function getNormativeInfo(score) {
-                if (state.totalItems === SHORT_TEST_ITEMS && NORMATIVE_DATA_SHORT_FORM[score]) {
-                    return NORMATIVE_DATA_SHORT_FORM[score];
-                }
-                return ['N/A', 'Dados normativos não disponíveis para esta versão.'];
+            // Constrói o resultado normativo a partir do estado atual + demografia recebida.
+            function buildNormativeResult() {
+                return computeResult({ rawScore: state.score, form: state.form, demographics: state.demographics });
             }
 
+            // Tempo médio de resposta (s) a partir das tentativas registradas.
+            function meanReactionTime() {
+                const rts = state.resultsData.map(t => parseFloat(t.reactionTime)).filter(x => !isNaN(x));
+                return rts.length ? (rts.reduce((a, b) => a + b, 0) / rts.length).toFixed(2) : null;
+            }
+
+            // Tela de resultados — APENAS dados brutos (sem percentil/faixa/interpretação nesta versão).
             function displayResults() {
-                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
-                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
                 const accuracy = state.totalItems > 0 ? ((state.score / state.totalItems) * 100).toFixed(2) : 0;
-                
+                const meanRt = meanReactionTime();
+
                 let summaryHTML = `<p><strong>Pontuação Bruta:</strong> ${state.score} de ${state.totalItems} acertos (${accuracy}%).</p>`;
-                if (state.totalItems === SHORT_TEST_ITEMS) {
-                    if (state.participantGender === 'Feminino') {
-                        summaryHTML += `<p><strong>Ajuste de Gênero:</strong> +1 ponto.</p>
-                                        <p><strong>Pontuação Ajustada Final:</strong> ${adjustedScore}</p>`;
-                    }
-                    summaryHTML += `<p class="mt-2 pt-2 border-t border-gray-300"><strong>Percentil Estimado:</strong> ${percentile}</p>
-                                    <p><strong>Interpretação Normativa:</strong> <span class="font-bold">${interpretation}</span></p>`;
-                    normativeSource.textContent = 'Fonte das Normas (Forma Curta): Qualls, C. E., Bliwise, N. G., & Stringer, A. Y. (2000). Short forms of the Benton judgment of line orientation test. Archives of Clinical Neuropsychology, 15(2), 159-163.';
-                } else {
-                    normativeSource.textContent = '';
-                }
+                summaryHTML += `<p><strong>Forma aplicada:</strong> ${state.form}</p>`;
+                summaryHTML += `<p><strong>Tempo médio de resposta:</strong> ${meanRt == null ? 'N/A' : meanRt + ' s'}</p>`;
                 scoreSummary.innerHTML = summaryHTML;
+
+                // Sem percentil/faixa/interpretação clínica nesta versão — apenas coleta de dados brutos.
+                normativeSource.textContent = 'Esta versão realiza apenas a coleta de dados brutos para a normatização da plataforma Nexo Cognitivo (amostra brasileira).';
             }
 
+            // FONTE ÚNICA dos resultados — usada de forma idêntica em PDF, JSON, CSV e hooks.
             function getFullResultsObject() {
-                const adjustedScore = state.participantGender === 'Feminino' ? state.score + 1 : state.score;
-                const [percentile, interpretation] = getNormativeInfo(adjustedScore);
+                const r = buildNormativeResult();
                 return {
+                    app: { name: APP_INFO.name, version: APP_INFO.version, commit: APP_INFO.commit },
                     summary: {
                         date: new Date().toISOString(),
-                        participantGender: state.participantGender,
+                        participantGender: state.participantGender, // back-compat (fallback standalone)
+                        demographics: r.demographics,
+                        form: state.form,
                         testVersion: `${state.totalItems} itens`,
-                        rawScore: state.score,
+                        rawScore: r.rawScore,
+                        adjustedScore: r.adjustedScore, // = rawScore nesta versão (sem ajustes)
                         totalItems: state.totalItems,
                         accuracy: (state.score / state.totalItems * 100).toFixed(2) + '%',
-                        ...(state.totalItems === SHORT_TEST_ITEMS && { adjustedScore, percentile, interpretation })
+                        meanReactionTime: meanReactionTime(), // s (média) — métrica bruta
+                        // Camada normativa desligada nesta versão: percentile/band SEMPRE null.
+                        percentile: r.percentile, // null
+                        band: r.band,             // null
+                        normSource: r.normSource, // 'Normas locais pendentes (Nexo Cognitivo)'
+                        normsVersion: r.normsVersion,
+                        interpretationEnabled: NORMS.interpretationEnabled, // false
+                        appliedAdjustments: r.appliedAdjustments // []
                     },
                     trials: state.resultsData
                 };
             }
 
+            // Ordem canônica de colunas por tentativa (mesma usada em CSV; espelha o schema JSON).
+            const TRIAL_COLUMNS = [
+                'trial', 'itemId', 'baseId', 'mirrored', 'd', 'angularSeparationDeg', 'b',
+                'targetIndices', 'selectedIndices', 'targetAngles', 'selectedAngles',
+                'perLine', 'isCorrect', 'errorType', 'reactionTime', 'timestamp'
+            ];
+            function serializeTrialValue(key, res) {
+                if (key === 'perLine') return (res.perLine || []).map(p => `${p.index}:${p.hit ? 1 : 0}`).join(' ');
+                const v = res[key];
+                return v == null ? '' : v;
+            }
+
+            // Emite os resultados para a plataforma-hospedeira (callback + postMessage), mesmo payload.
+            function emitResults(results) {
+                try { if (typeof window.JLOT_onComplete === 'function') window.JLOT_onComplete(results); } catch (e) { /* host opcional */ }
+                try {
+                    if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ type: 'JLOT_COMPLETE', payload: results }, '*');
+                    } else {
+                        window.postMessage({ type: 'JLOT_COMPLETE', payload: results }, '*');
+                    }
+                } catch (e) { /* contexto sem parent */ }
+            }
+
             function exportToCsv() {
                 const results = getFullResultsObject();
-                let csvContent = "data:text/csv;charset=utf-8,";
+                const csvEscape = v => {
+                    const s = String(v);
+                    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+                };
+                let csv = '';
+                // Bloco de resumo (mesmos campos do JSON/hook).
+                csv += 'app_name,' + csvEscape(results.app.name) + '\n';
+                csv += 'app_version,' + csvEscape(results.app.version) + '\n';
+                csv += 'app_commit,' + csvEscape(results.app.commit) + '\n';
                 Object.entries(results.summary).forEach(([key, value]) => {
-                    csvContent += `${key},${value}\n`;
+                    const v = (value !== null && typeof value === 'object') ? JSON.stringify(value) : value;
+                    csv += `${key},${csvEscape(v)}\n`;
                 });
-                csvContent += "\n";
-                const headers = "Trial,TargetAngles,SelectedAngles,SelectedIndexes,IsCorrect,ErrorType,ReactionTime(s)\n";
-                csvContent += headers;
+                csv += '\n';
+                // Tabela de tentativas (ordem canônica TRIAL_COLUMNS).
+                csv += TRIAL_COLUMNS.join(',') + '\n';
                 results.trials.forEach(res => {
-                    csvContent += `${res.trial},"${res.targetAngles}","${res.selectedAngles}","${res.selectedIndexes}",${res.isCorrect},${res.errorType},${res.reactionTime}\n`;
+                    csv += TRIAL_COLUMNS.map(k => csvEscape(serializeTrialValue(k, res))).join(',') + '\n';
                 });
-                const link = document.createElement("a");
-                link.setAttribute("href", encodeURI(csvContent));
-                link.setAttribute("download", `jlot_results_${new Date().toISOString().slice(0,10)}.csv`);
+                const link = document.createElement('a');
+                link.setAttribute('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv));
+                link.setAttribute('download', `jlot_results_${new Date().toISOString().slice(0,10)}.csv`);
                 link.click();
             }
 
@@ -521,41 +1146,50 @@
                 doc.setFontSize(18);
                 doc.text("Relatório - Teste JLOT", 14, 22);
 
+                const demo = results.summary.demographics || {};
+                const demoText = [
+                    demo.sex != null ? `sexo: ${demo.sex}` : null,
+                    demo.ageYears != null ? `idade: ${demo.ageYears}` : null,
+                    demo.educationYears != null ? `escolaridade: ${demo.educationYears} anos` : null
+                ].filter(Boolean).join(' | ') || 'não informada';
+
                 doc.setFontSize(11);
                 doc.text(`Data: ${new Date().toLocaleDateString('pt-BR')}`, 14, 32);
-                doc.text(`Gênero do Participante: ${results.summary.participantGender}`, 14, 38);
-                doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 44);
+                doc.text(`Aplicativo: ${results.app.name} v${results.app.version}${results.app.commit ? ' (' + results.app.commit + ')' : ''}`, 14, 38);
+                doc.text(`Demografia: ${demoText}`, 14, 44);
+                doc.text(`Versão do Teste: ${results.summary.testVersion}`, 14, 50);
 
                 doc.setFontSize(12);
-                doc.text("Resumo do Desempenho", 14, 56);
+                doc.text("Desempenho (dados brutos)", 14, 62);
+                // SEM percentil/faixa/interpretação nesta versão — apenas desempenho bruto.
                 const summaryText = [
+                    `Forma aplicada: ${results.summary.form}`,
                     `Pontuação Bruta: ${results.summary.rawScore}/${results.summary.totalItems} (${results.summary.accuracy})`,
-                    ...(results.summary.adjustedScore ? [
-                        `Pontuação Ajustada: ${results.summary.adjustedScore}`,
-                        `Percentil Estimado: ${results.summary.percentile}`,
-                        `Interpretação: ${results.summary.interpretation}`
-                    ] : [])
+                    `Tempo médio de resposta: ${results.summary.meanReactionTime == null ? 'N/A' : results.summary.meanReactionTime + ' s'}`,
+                    `Observação: coleta de dados brutos; normas locais pendentes (Nexo Cognitivo).`
                 ];
                 doc.setFontSize(10);
-                doc.text(summaryText, 14, 62);
+                doc.text(summaryText, 14, 70);
 
                 const tableData = results.trials.map(res => {
-                    const targetIndexes = res.targetAngles.split('|').map(angle => ANGLES.indexOf(parseFloat(angle)) + 1).join(' e ');
-                    const selectedIndexes = res.selectedIndexes.replace('|', ' e ');
+                    const targetIndexes = res.targetIndices.split('|').join(' e ');
+                    const selectedIndexes = res.selectedIndices.split('|').join(' e ');
                     const resultDetail = res.isCorrect ? selectedIndexes : `Sel: ${selectedIndexes} (Alvo: ${targetIndexes})`;
                     return [
-                        res.trial,
+                        res.itemId || res.trial,
                         targetIndexes,
                         resultDetail,
                         res.isCorrect ? 'Correto' : 'Incorreto',
+                        res.errorType,
+                        res.d == null ? '' : res.d,
                         res.reactionTime
                     ];
                 });
 
                 doc.autoTable({
-                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tempo (s)']],
+                    head: [['Item', 'Índices Alvo', 'Resposta do Participante', 'Resultado', 'Tipo de Erro', 'd', 'Tempo (s)']],
                     body: tableData,
-                    startY: 80,
+                    startY: 94,
                     headStyles: { fillColor: [41, 128, 185], textColor: 255 },
                     alternateRowStyles: { fillColor: [245, 245, 245] },
                 });
@@ -569,23 +1203,35 @@
                 const selectedGender = document.querySelector('input[name="gender"]:checked');
                 if (selectedGender) {
                     state.participantGender = selectedGender.value;
+                    // Fallback standalone: alimenta a demografia se o host não a forneceu.
+                    if (state.demographics.sex == null) state.demographics.sex = selectedGender.value;
                     genderError.textContent = '';
-                    startPhase('practice', PRACTICE_TRIALS);
+                    // Prática: banco fixo PRACTICE_5 (separado; não usa normas).
+                    startPhase('practice', ITEM_BANKS.PRACTICE_5, 'PRACTICE_5');
                 } else {
                     genderError.textContent = 'Por favor, selecione uma opção.';
                 }
             });
-            startShortTestBtn.addEventListener('click', () => startPhase('test', SHORT_TEST_ITEMS));
-            startLongTestBtn.addEventListener('click', () => startPhase('test', LONG_TEST_ITEMS));
+            startShortTestBtn.addEventListener('click', () => {
+                // Versão curta (15): SHORT_A por padrão; SHORT_B/alternância A↔B via TEST_CONFIG.
+                const bank = resolveShortFormBank();
+                startPhase('test', ITEM_BANKS[bank], bank);
+            });
+            startLongTestBtn.addEventListener('click', () => startPhase('test', ITEM_BANKS.LONG_30, 'LONG_30'));
             exportPdfBtn.addEventListener('click', exportToPdf);
             exportJsonBtn.addEventListener('click', exportToJson);
             exportCsvBtn.addEventListener('click', exportToCsv);
 
-            // Re-bind functions to the global scope if needed for inline event handlers, though it's better to avoid them
-            // Example of what not to do: window.startPhase = startPhase;
-            // The current setup with addEventListener is correct and doesn't need this.
-            
-            // Initial setup calls if any. Currently none needed.
+            // Seleção por ponteiro (mouse/toque): linha mais próxima do ângulo do clique.
+            responseSemicircle.addEventListener('click', selectNearestFromEvent);
+            // Acessibilidade: seleção por teclado (1–11) durante o teste/prática.
+            document.addEventListener('keydown', onTestKeydown);
+            // Tela cheia opcional.
+            const fullscreenBtn = document.getElementById('fullscreenBtn');
+            if (fullscreenBtn) fullscreenBtn.addEventListener('click', toggleFullscreen);
+
+            // Oferece retomar um teste interrompido por reabertura acidental (sem dados pessoais).
+            offerResume();
         });
     </script>
 </body>
