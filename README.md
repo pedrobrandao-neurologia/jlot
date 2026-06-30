@@ -12,19 +12,21 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 
 * Implementar uma versão **interativa, responsiva e acessível** do JLOT.
 * Permitir **prática inicial com feedback** antes do teste real.
-* Oferecer **duas versões de aplicação**: curta (15 itens) e longa (30 itens).
-* Disponibilizar **dados normativos ajustados por gênero**, conforme Qualls et al. (2000).
-* Facilitar a **exportação de resultados** para integração com prontuários eletrônicos ou análises estatísticas.
+* Oferecer **duas versões de aplicação**: curta (15 itens) e longa (30 itens), com **bancos de itens FIXOS**.
+* Expor um **motor de pontuação parametrizado por demografia** (idade, escolaridade, sexo recebidos *de fora*), com **ganchos de integração** (callback/postMessage) para a plataforma-hospedeira.
+* Facilitar a **exportação de resultados** (PDF, JSON, CSV) — todos refletindo o mesmo objeto.
+
+> ⚠️ **Importante (validade psicométrica):** o banco de itens deste app é **ORIGINAL/customizado** — **não** corresponde aos itens proprietários de Benton/Qualls/Woodard. Por isso, **normas publicadas (ex.: Qualls et al., 2000) NÃO se aplicam** e **não** são exibidos percentis numéricos. A interpretação por percentil só deve ser reativada com **normas locais** coletadas com *este* banco específico.
 
 ---
 
 ## 🧩 Estrutura do Teste
 
 1. **Fase de Instruções:** introdução e explicação da tarefa.
-2. **Informações do Participante:** coleta de variáveis demográficas básicas (gênero).
-3. **Prática:** 5 itens com feedback (visual e sonoro).
-4. **Teste Real:** versão curta (15 itens) ou longa (30 itens).
-5. **Resultados:** pontuação bruta, acurácia, percentil normativo e interpretação clínica.
+2. **Informações do Participante:** seleção de gênero — apenas **fallback** para uso *standalone*; em produção a demografia é recebida do host.
+3. **Prática:** 5 itens fixos (`PRACTICE_5`) com feedback (visual + ícone/texto e sonoro).
+4. **Teste Real:** versão curta (15 itens: `SHORT_A`/`SHORT_B`) ou longa (30 itens: `LONG_30`), em ordem fixa.
+5. **Resultados:** pontuação bruta, acurácia e dados por item; percentil/interpretação ficam como **N/A** enquanto não houver normas locais para este banco.
 
 ---
 
@@ -39,9 +41,17 @@ O JLOT é amplamente empregado na avaliação de pacientes com **doença cerebro
 
 ## 📊 Dados Normativos
 
-* A versão curta (15 itens) utiliza normas publicadas por Qualls, Bliwise e Stringer (2000), com ajustes para gênero (pontuação acrescida de +1 para mulheres).
-* As interpretações incluem categorias como **déficit severo, moderado, leve, limítrofe e normal**.
-* A versão longa (30 itens) não possui normas digitalizadas nesta implementação.
+* O motor normativo está centralizado em um objeto **`NORMS`** versionado, com `source` por tabela.
+* Para os bancos atuais (customizados), **nenhum percentil numérico é exibido**: os resultados mostram `percentile: null`, `band: null` e `normSource: "Normatização local pendente (banco customizado)"`.
+* A tabela histórica de **Qualls et al. (2000)** permanece no código apenas como **referência desativada** (`applicable: false`), pois se aplicava aos itens *oficiais* da forma curta de Benton, ausentes aqui.
+* O ajuste **“+1 para mulheres”** (originário das normas da forma *completa* de Benton) é **configurável por norma** (`femalePlusOne.enabled`) e fica **desligado por padrão** — não é aplicado automaticamente.
+* Há **ganchos** (`// TODO` + `null`) para futuros ajustes por **idade** (modelo MOANS) e **escolaridade/sexo** (modelo NEURONORMA), sem valores inventados.
+
+### Integração com a plataforma-hospedeira
+
+* Configuração opcional via `window.JLOT_CONFIG = { demographics: { sex, ageYears, educationYears }, shortForm, parallelMode, flags }`.
+* Ao concluir, o app emite o objeto de resultados por **`window.JLOT_onComplete(results)`** e **`window.parent.postMessage({ type: 'JLOT_COMPLETE', payload: results })`** — mesmo conteúdo do PDF/JSON/CSV. O schema completo está documentado no topo do `index.html`.
+* **Modo pesquisa** (flags desligadas por padrão): correção de assimetria “balanceada” (item + espelho), formas paralelas A/B (reteste) e registro de dificuldade/separação angular por item.
 
 ---
 
